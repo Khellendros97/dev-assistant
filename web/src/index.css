@@ -1,0 +1,304 @@
+@import "tailwindcss";
+
+:root {
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-soft: #eef2ff;
+  --bg-page: #f8fafc;
+  --border: #e2e8f0;
+  --text-main: #0f172a;
+  --text-muted: #64748b;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background-color: var(--bg-page);
+  color: var(--text-main);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", "Noto Sans CJK SC", "WenQuanYi Micro Hei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  font-size: 14px;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+button:focus-visible,
+a:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+@keyframes da-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes da-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.da-backdrop {
+  animation: da-fade-in 0.14s ease-out;
+}
+
+.da-dialog-card {
+  animation: da-pop-in 0.16s ease-out;
+}
+
+.da-toast {
+  animation: da-pop-in 0.18s ease-out;
+}
+
+/* Markdown 渲染样式（变更记录） */
+.markdown-body {
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: #1e293b;
+  word-break: break-word;
+}
+
+.markdown-body > *:first-child {
+  margin-top: 0 !important;
+}
+
+.markdown-body > *:last-child {
+  margin-bottom: 0 !important;
+}
+
+.markdown-body h1 {
+  font-size: 20px;
+  font-weight: 700;
+  margin: 16px 0 10px;
+  color: #0f172a;
+}
+
+.markdown-body h2 {
+  font-size: 16.5px;
+  font-weight: 700;
+  margin: 16px 0 8px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid #e2e8f0;
+  color: #0f172a;
+}
+
+.markdown-body h3 {
+  font-size: 14.5px;
+  font-weight: 600;
+  margin: 12px 0 6px;
+  color: #1e293b;
+}
+
+.markdown-body p {
+  margin: 8px 0;
+}
+
+.markdown-body ul,
+.markdown-body ol {
+  margin: 6px 0;
+  padding-left: 22px;
+}
+
+.markdown-body li {
+  margin: 3px 0;
+}
+
+.markdown-body code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 12.5px;
+  background: #f1f5f9;
+  border-radius: 4px;
+  padding: 1px 5px;
+  color: #334155;
+}
+
+.markdown-body pre {
+  background: #0f172a;
+  color: #e2e8f0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  overflow-x: auto;
+  margin: 10px 0;
+}
+
+.markdown-body pre code {
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  font-size: 12px;
+}
+
+.markdown-body blockquote {
+  margin: 10px 0;
+  padding: 6px 12px;
+  border-left: 3px solid #c7d2fe;
+  background: #f8fafc;
+  color: #475569;
+}
+
+.markdown-body a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.markdown-body table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0;
+  font-size: 12.5px;
+}
+
+.markdown-body th,
+.markdown-body td {
+  border: 1px solid #e2e8f0;
+  padding: 6px 10px;
+  text-align: left;
+}
+
+.markdown-body th {
+  background: #f8fafc;
+  font-weight: 600;
+}
+
+.markdown-body hr {
+  border: none;
+  border-top: 1px solid #e2e8f0;
+  margin: 14px 0;
+}
+
+.markdown-body del {
+  color: #94a3b8;
+}
+
+/* xyflow 画布细节 */
+.mind-editor-flow .react-flow__node {
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.mind-editor-flow .react-flow__node.dragging {
+  cursor: grabbing;
+}
+
+.mind-editor-flow .react-flow__edge-path {
+  transition: stroke 0.15s ease;
+}
+
+.mind-editor-flow .react-flow__attribution {
+  background: rgba(248, 250, 252, 0.8);
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+.mind-editor-flow .react-flow__minimap {
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+}
+
+.mind-editor-flow .react-flow__controls {
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06);
+}
+
+.mind-editor-flow .react-flow__controls-button {
+  border-bottom: 1px solid #f1f5f9;
+  width: 30px;
+  height: 30px;
+}
+
+/* 导图自定义节点固定尺寸（与 layout.ts 保持一致） */
+.mind-node-card {
+  width: 256px;
+  height: 104px;
+}
+
+/* 详情面板：桌面右侧栏，<900px 底部抽屉 */
+.editor-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+.editor-detail-panel {
+  width: 344px;
+  flex-shrink: 0;
+  border-left: 1px solid var(--border);
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  z-index: 20;
+}
+
+@media (max-width: 899px) {
+  .editor-detail-panel {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    max-height: 62%;
+    border-left: none;
+    border-top: 1px solid var(--border);
+    border-radius: 14px 14px 0 0;
+    box-shadow: 0 -8px 28px rgba(15, 23, 42, 0.14);
+    z-index: 35;
+  }
+}
+
+/* 细滚动条 */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
+/* 恢复 xyflow 面板默认间距（Tailwind preflight 会把 margin 清零） */
+.mind-editor-flow .react-flow__panel {
+  margin: 12px;
+}
+.mind-editor-flow .react-flow__panel.bottom.right {
+  margin-bottom: 12px;
+}
+.mind-editor-flow .react-flow__panel.react-flow__minimap.bottom.right {
+  margin-bottom: 32px;
+}
+.mind-editor-flow .react-flow__attribution {
+  margin-bottom: 6px;
+}
+.mind-editor-flow .react-flow__panel.bottom.left {
+  margin-bottom: 12px;
+}
