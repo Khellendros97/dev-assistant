@@ -342,6 +342,7 @@ const screenshotPaths = [];
 const nativeDialogs = [];
 const uncaughtErrors = [];
 const createdProjectIds = [];
+const createdCollectionIds = [];
 const createdTokenSecrets = [];
 let cleanupCtx = null;
 
@@ -454,6 +455,117 @@ try {
     const card = page.getByTestId('project-card').filter({ hasText: projectName });
     await card.first().waitFor({ state: 'visible', timeout: 8000 });
     await shot('02-projects');
+  });
+
+  // 2b. 项目集：新建、筛选、移动、编辑、移出与删除
+  await step('项目集：新建两个项目集、移动项目、筛选、编辑、移出与删除', async () => {
+    const colA = `客户项目-${runId}`;
+    const colB = `内部项目-${runId}`;
+    const colARenamed = `客户项目改名-${runId}`;
+    const card = page.getByTestId('project-card').filter({ hasText: projectName });
+
+    async function createCollection(name, desc) {
+      await page.getByTestId('collection-create-button').click();
+      await page.getByTestId('collection-name-input').fill(name);
+      await page.getByTestId('collection-desc-input').fill(desc);
+      await page.getByTestId('collection-submit').click();
+      await page
+        .getByTestId('collection-filter')
+        .filter({ hasText: name })
+        .waitFor({ state: 'visible', timeout: 8000 });
+    }
+
+    await createCollection(colA, 'E2E 自动联调：客户交付类项目');
+    await createCollection(colB, 'E2E 自动联调：内部研发类项目');
+
+    const list = await api(context, 'GET', '/api/collections');
+    assert.equal(list.status, 200, `GET /api/collections 应 200，实际 ${list.status}`);
+    const a = (list.data.collections || []).find((c) => c.name === colA);
+    const b = (list.data.collections || []).find((c) => c.name === colB);
+    assert.ok(a && b, '新建的两个项目集应出现在列表接口中');
+    createdCollectionIds.push(a.id, b.id);
+    assert.equal(a.project_count, 0);
+    assert.equal(b.project_count, 0);
+
+    // 重名应被拒绝，且对话框保持打开并提示
+    await page.getByTestId('collection-create-button').click();
+    await page.getByTestId('collection-name-input').fill(colA);
+    await page.getByTestId('collection-submit').click();
+    await page
+      .locator('[role="alert"]')
+      .filter({ hasText: '已存在' })
+      .first()
+      .waitFor({ state: 'visible', timeout: 8000 });
+    await page.getByTestId('collection-cancel').click();
+    await page.getByTestId('collection-name-input').waitFor({ state: 'hidden', timeout: 8000 });
+
+    // 把主项目移入项目集 A
+    await card.getByTestId('project-move-button').first().click();
+    await page.getByTestId('project-move-select').selectOption({ label: colA });
+    await page.getByTestId('project-move-submit').click();
+    await page.getByTestId('project-move-select').waitFor({ state: 'hidden', timeout: 8000 });
+
+    const afterMove = await api(context, 'GET', '/api/projects');
+    const moved = (afterMove.data.projects || []).find((p) => p.name === projectName);
+    assert.ok(moved, '主项目应仍在项目列表中');
+    assert.equal(moved.collection_id, a.id, '移动后项目的 collection_id 应指向项目集 A');
+    const afterMoveCols = await api(context, 'GET', '/api/collections');
+    assert.equal((afterMoveCols.data.collections || []).find((c) => c.id === a.id)?.project_count, 1);
+
+    // 筛选 A：只剩一个分组，且包含主项目
+    await page
+      .getByTestId('collection-filter')
+      .filter({ hasText: colA })
+      .click();
+    const groups = page.getByTestId('project-group');
+    await groups.first().waitFor({ state: 'visible', timeout: 8000 });
+    assert.equal(await groups.count(), 1, '筛选项目集后应只显示一个分组');
+    assert.equal(await groups.first().getAttribute('data-group-key'), a.id);
+    await card.first().waitFor({ state: 'visible', timeout: 8000 });
+    await page.getByTestId('collection-edit-button').waitFor({ state: 'visible' });
+    await shot('02b-collection-filtered');
+
+    // 编辑 A：改名后仍停留在该集合
+    await page.getByTestId('collection-edit-button').click();
+    await page.getByTestId('collection-name-input').fill(colARenamed);
+    await page.getByTestId('collection-submit').click();
+    await page
+      .getByTestId('collection-filter')
+      .filter({ hasText: colARenamed })
+      .waitFor({ state: 'visible', timeout: 8000 });
+    assert.equal(await page.getByTestId('project-group').first().getAttribute('data-group-key'), a.id);
+
+    // 把项目移出到未分组：当前筛选下显示空状态
+    await card.getByTestId('project-move-button').first().click();
+    await page.getByTestId('project-move-select').selectOption('');
+    await page.getByTestId('project-move-submit').click();
+    await page.getByTestId('project-move-select').waitFor({ state: 'hidden', timeout: 8000 });
+    await page.waitForFunction(() => document.body.innerText.includes('下还没有项目'), null, {
+      timeout: 8000,
+    });
+
+    // 删除 B：侧栏项消失
+    await page
+      .getByTestId('collection-filter')
+      .filter({ hasText: colB })
+      .click();
+    await page.getByTestId('collection-delete-button').click();
+    await page.getByTestId('collection-delete-confirm').click();
+    await page
+      .getByTestId('collection-filter')
+      .filter({ hasText: colB })
+      .waitFor({ state: 'hidden', timeout: 8000 });
+
+    // 回到全部项目：主项目位于「未分组」
+    await page.getByTestId('collection-filter-all').click();
+    await page
+      .getByTestId('project-group')
+      .filter({ hasText: '未分组' })
+      .getByTestId('project-card')
+      .filter({ hasText: projectName })
+      .first()
+      .waitFor({ state: 'visible', timeout: 8000 });
+    await shot('02c-collections');
   });
 
   // 3. 项目详情、标签页、新建导图
@@ -1428,6 +1540,23 @@ try {
     });
     for (const pid of createdProjectIds) {
       await cleanCtx.request.delete(`${BASE}/api/projects/${pid}`, { headers: { Origin: BASE } }).catch(() => {});
+    }
+    // 按 runId 名称兜底清理本次运行残留的项目与项目集
+    const sweep = async (apiPath, key) => {
+      const res = await cleanCtx.request
+        .get(`${BASE}${apiPath}`, { headers: { Origin: BASE } })
+        .then((r) => r.json())
+        .catch(() => null);
+      const items = res?.[key] || res || [];
+      return Array.isArray(items) ? items.filter((it) => it.name?.includes(runId)) : [];
+    };
+    const leakedProjects = await sweep('/api/projects', 'projects');
+    for (const pid of new Set([...createdProjectIds, ...leakedProjects.map((p) => p.id)])) {
+      await cleanCtx.request.delete(`${BASE}/api/projects/${pid}`, { headers: { Origin: BASE } }).catch(() => {});
+    }
+    const leakedCollections = await sweep('/api/collections', 'collections');
+    for (const cid of new Set([...createdCollectionIds, ...leakedCollections.map((c) => c.id)])) {
+      await cleanCtx.request.delete(`${BASE}/api/collections/${cid}`, { headers: { Origin: BASE } }).catch(() => {});
     }
     const list = await cleanCtx.request.get(`${BASE}/api/mcp-tokens`).then((r) => r.json()).catch(() => null);
     const tokens = list?.tokens || list || [];

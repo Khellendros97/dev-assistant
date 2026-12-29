@@ -12,6 +12,7 @@ type ProjectDTO struct {
 	ID               string    `json:"id"`
 	Name             string    `json:"name"`
 	Description      string    `json:"description"`
+	CollectionID     string    `json:"collection_id"`
 	CreatedAt        time.Time `json:"created_at"`
 	UpdatedAt        time.Time `json:"updated_at"`
 	MapCount         int       `json:"map_count"`
@@ -24,6 +25,10 @@ type ProjectDTO struct {
 type ProjectInput struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	// CollectionID is optional. On update, a nil value keeps the current
+	// collection, an empty string removes the project from its collection and
+	// any other value must be the id of an existing collection.
+	CollectionID *string `json:"collection_id"`
 }
 
 // ProjectDetail is a project with its maps and artifacts.
@@ -35,7 +40,7 @@ type ProjectDetail struct {
 
 func projectDTO(p store.Project) ProjectDTO {
 	return ProjectDTO{
-		ID: p.ID, Name: p.Name, Description: p.Description,
+		ID: p.ID, Name: p.Name, Description: p.Description, CollectionID: p.CollectionID,
 		CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
 	}
 }
@@ -92,7 +97,7 @@ func cleanProjectInput(in ProjectInput) (ProjectInput, error) {
 	if err != nil {
 		return ProjectInput{}, err
 	}
-	return ProjectInput{Name: name, Description: desc}, nil
+	return ProjectInput{Name: name, Description: desc, CollectionID: in.CollectionID}, nil
 }
 
 // CreateProject adds a project.
@@ -101,9 +106,19 @@ func (s *Service) CreateProject(ctx context.Context, in ProjectInput) (*ProjectD
 	if err != nil {
 		return nil, err
 	}
+	c := s.st.C()
+	collectionID := ""
+	if in.CollectionID != nil {
+		if collectionID, err = resolveCollection(ctx, c, *in.CollectionID); err != nil {
+			return nil, err
+		}
+	}
 	now := s.now()
-	p := store.Project{ID: store.NewID("prj"), Name: in.Name, Description: in.Description, CreatedAt: now, UpdatedAt: now}
-	if err := s.st.C().InsertProject(ctx, p); err != nil {
+	p := store.Project{
+		ID: store.NewID("prj"), Name: in.Name, Description: in.Description,
+		CollectionID: collectionID, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := c.InsertProject(ctx, p); err != nil {
 		return nil, err
 	}
 	dto := projectDTO(p)
@@ -132,7 +147,7 @@ func (s *Service) GetProject(ctx context.Context, id string) (*ProjectDetail, er
 	return &ProjectDetail{Project: dto, Maps: maps, Artifacts: arts}, nil
 }
 
-// UpdateProject renames a project.
+// UpdateProject renames a project and optionally moves it into a collection.
 func (s *Service) UpdateProject(ctx context.Context, id string, in ProjectInput) (*ProjectDTO, error) {
 	in, err := cleanProjectInput(in)
 	if err != nil {
@@ -143,11 +158,27 @@ func (s *Service) UpdateProject(ctx context.Context, id string, in ProjectInput)
 	if err != nil {
 		return nil, err
 	}
-	now := s.now()
-	if err := c.UpdateProject(ctx, id, in.Name, in.Description, now); err != nil {
-		return nil, err
+	collectionID := p.CollectionID
+	if in.CollectionID != nil {
+		if collectionID, err = resolveCollection(ctx, c, *in.CollectionID); err != nil {
+			return nil, err
+		}
 	}
-	p.Name, p.Description, p.UpdatedAt = in.Name, in.Description, now
+	now := s.now()
+	switch {
+	case in.Name != p.Name || in.Description != p.Description:
+		if err := c.UpdateProject(ctx, id, in.Name, in.Description, collectionID, now); err != nil {
+			return nil, err
+		}
+		p.Name, p.Description, p.UpdatedAt = in.Name, in.Description, now
+	case collectionID != p.CollectionID:
+		// Sorting a project into a collection is not project activity, so the
+		// project keeps its place in the recent-activity order.
+		if err := c.SetProjectCollection(ctx, id, collectionID); err != nil {
+			return nil, err
+		}
+	}
+	p.CollectionID = collectionID
 	dto := projectDTO(*p)
 	if err := s.projectStats(ctx, c, &dto, id); err != nil {
 		return nil, err

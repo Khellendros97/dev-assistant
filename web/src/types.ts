@@ -52,12 +52,23 @@ export interface Project {
   id: string;
   name: string;
   description?: string;
+  /** 项目所属项目集；为空或缺失表示未分组 */
+  collection_id?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
   map_count?: number;
   open_questions?: number;
   unacked_revisions?: number;
   artifact_count?: number;
+}
+
+export interface Collection {
+  id: string;
+  name: string;
+  description?: string;
+  project_count?: number;
+  created_at?: string | null;
+  updated_at?: string | null;
 }
 
 export interface MapListItem {

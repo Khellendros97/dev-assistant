@@ -56,10 +56,18 @@ CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS collections (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  description TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS projects (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
+  collection_id TEXT REFERENCES collections(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -132,6 +140,10 @@ CREATE INDEX IF NOT EXISTS idx_artifacts_project ON artifacts(project_id);
 CREATE INDEX IF NOT EXISTS idx_versions_artifact ON artifact_versions(artifact_id, version);
 `
 
+// collectionIndex is created after the projects.collection_id migration,
+// because an older database does not have the column yet.
+const collectionIndex = `CREATE INDEX IF NOT EXISTS idx_projects_collection ON projects(collection_id)`
+
 // Open opens (and creates when missing) the SQLite database at path.
 func Open(path string) (*Store, error) {
 	dsn := "file:" + path + "?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)"
@@ -146,7 +158,53 @@ func Open(path string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("初始化数据库结构失败：%w", err)
 	}
+	// Databases created before project collections lack projects.collection_id.
+	if err := ensureColumn(db, "projects", "collection_id", "TEXT REFERENCES collections(id) ON DELETE SET NULL"); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("升级数据库结构失败：%w", err)
+	}
+	if _, err := db.Exec(collectionIndex); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("初始化数据库索引失败：%w", err)
+	}
 	return &Store{db: db}, nil
+}
+
+// ensureColumn adds a column to a table when an older database predates it.
+// table and column are compile-time constants, never user input.
+func ensureColumn(db *sql.DB, table, column, definition string) error {
+	rows, err := db.Query(`PRAGMA table_info(` + table + `)`)
+	if err != nil {
+		return err
+	}
+	found := false
+	for rows.Next() {
+		var (
+			cid         int
+			name, ctype string
+			notNull, pk int
+			defaultVal  sql.NullString
+		)
+		if err := rows.Scan(&cid, &name, &ctype, &notNull, &defaultVal, &pk); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		if name == column {
+			found = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if found {
+		return nil
+	}
+	_, err = db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + column + ` ` + definition)
+	return err
 }
 
 // NewID returns a prefixed random identifier such as prj_1a2b3c4d5e6f.
@@ -183,6 +241,15 @@ func optTime(t *time.Time) any {
 	return fmtTime(*t)
 }
 
+// collectionArg stores an empty collection reference as SQL NULL, because the
+// column is a foreign key and the empty string is not a collection id.
+func collectionArg(id string) any {
+	if id == "" {
+		return nil
+	}
+	return id
+}
+
 func wrap(err error) error {
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
@@ -192,29 +259,32 @@ func wrap(err error) error {
 
 // Project is a project row.
 type Project struct {
-	ID          string
-	Name        string
-	Description string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	ID           string
+	Name         string
+	Description  string
+	CollectionID string // empty when the project is not in a collection
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
-const projectCols = `id, name, description, created_at, updated_at`
+const projectCols = `id, name, description, collection_id, created_at, updated_at`
 
 func scanProject(s interface{ Scan(...any) error }) (*Project, error) {
 	var p Project
 	var c, u string
-	if err := s.Scan(&p.ID, &p.Name, &p.Description, &c, &u); err != nil {
+	var col sql.NullString
+	if err := s.Scan(&p.ID, &p.Name, &p.Description, &col, &c, &u); err != nil {
 		return nil, wrap(err)
 	}
+	p.CollectionID = col.String
 	p.CreatedAt, p.UpdatedAt = parseTime(c), parseTime(u)
 	return &p, nil
 }
 
 // InsertProject creates a project.
 func (c *Conn) InsertProject(ctx context.Context, p Project) error {
-	_, err := c.e.ExecContext(ctx, `INSERT INTO projects (`+projectCols+`) VALUES (?,?,?,?,?)`,
-		p.ID, p.Name, p.Description, fmtTime(p.CreatedAt), fmtTime(p.UpdatedAt))
+	_, err := c.e.ExecContext(ctx, `INSERT INTO projects (`+projectCols+`) VALUES (?,?,?,?,?,?)`,
+		p.ID, p.Name, p.Description, collectionArg(p.CollectionID), fmtTime(p.CreatedAt), fmtTime(p.UpdatedAt))
 	return err
 }
 
@@ -241,10 +311,11 @@ func (c *Conn) ListProjects(ctx context.Context) ([]Project, error) {
 	return out, rows.Err()
 }
 
-// UpdateProject renames a project.
-func (c *Conn) UpdateProject(ctx context.Context, id, name, description string, now time.Time) error {
-	res, err := c.e.ExecContext(ctx, `UPDATE projects SET name=?, description=?, updated_at=? WHERE id=?`,
-		name, description, fmtTime(now), id)
+// UpdateProject renames a project and moves it into a collection. An empty
+// collectionID removes the project from its collection.
+func (c *Conn) UpdateProject(ctx context.Context, id, name, description, collectionID string, now time.Time) error {
+	res, err := c.e.ExecContext(ctx, `UPDATE projects SET name=?, description=?, collection_id=?, updated_at=? WHERE id=?`,
+		name, description, collectionArg(collectionID), fmtTime(now), id)
 	if err != nil {
 		return err
 	}

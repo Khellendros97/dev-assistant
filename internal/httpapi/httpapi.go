@@ -80,6 +80,11 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/projects/{id}/maps", s.handle(s.createMap))
 	m.HandleFunc("GET /api/projects/{id}/artifacts", s.handle(s.listArtifacts))
 
+	m.HandleFunc("GET /api/collections", s.handle(s.listCollections))
+	m.HandleFunc("POST /api/collections", s.handle(s.createCollection))
+	m.HandleFunc("PATCH /api/collections/{id}", s.handle(s.updateCollection))
+	m.HandleFunc("DELETE /api/collections/{id}", s.handle(s.deleteCollection))
+
 	m.HandleFunc("GET /api/maps/{id}", s.handle(s.getMap))
 	m.HandleFunc("GET /api/maps/{id}/meta", s.handle(s.mapMeta))
 	m.HandleFunc("PUT /api/maps/{id}/draft", s.handle(s.saveDraft))

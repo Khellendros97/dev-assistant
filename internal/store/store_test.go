@@ -98,7 +98,7 @@ func TestProjectsRoundTrip(t *testing.T) {
 	}
 
 	upd := base.Add(2 * time.Hour)
-	if err := c.UpdateProject(ctx, "prj_a", "Alpha2", "new desc", upd); err != nil {
+	if err := c.UpdateProject(ctx, "prj_a", "Alpha2", "new desc", "", upd); err != nil {
 		t.Fatalf("UpdateProject: %v", err)
 	}
 	p, err = c.GetProject(ctx, "prj_a")
@@ -472,7 +472,7 @@ func TestNotFoundErrors(t *testing.T) {
 		fn   func() error
 	}{
 		{"GetProject", func() error { _, err := c.GetProject(ctx, "nope"); return err }},
-		{"UpdateProject", func() error { return c.UpdateProject(ctx, "nope", "a", "b", now) }},
+		{"UpdateProject", func() error { return c.UpdateProject(ctx, "nope", "a", "b", "", now) }},
 		{"TouchProject", func() error { return c.TouchProject(ctx, "nope", now) }},
 		{"DeleteProject", func() error { return c.DeleteProject(ctx, "nope") }},
 		{"GetMap", func() error { _, err := c.GetMap(ctx, "nope"); return err }},
@@ -516,7 +516,7 @@ func TestTransactionRollbackAndCommit(t *testing.T) {
 		if err := tx.SetSetting(ctx, "in_tx", "yes"); err != nil {
 			return err
 		}
-		if err := tx.UpdateProject(ctx, "prj_keep", "Mutated", "changed", now.Add(time.Hour)); err != nil {
+		if err := tx.UpdateProject(ctx, "prj_keep", "Mutated", "changed", "", now.Add(time.Hour)); err != nil {
 			return err
 		}
 		if err := tx.InsertProject(ctx, store.Project{ID: "prj_tmp", Name: "Temp", CreatedAt: now, UpdatedAt: now}); err != nil {

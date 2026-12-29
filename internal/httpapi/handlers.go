@@ -216,6 +216,51 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// ---- project collections ---------------------------------------------------
+
+func (s *Server) listCollections(w http.ResponseWriter, r *http.Request) error {
+	collections, err := s.svc.ListCollections(r.Context())
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"collections": nonNil(collections)})
+	return nil
+}
+
+func (s *Server) createCollection(w http.ResponseWriter, r *http.Request) error {
+	var in service.CollectionInput
+	if err := s.decode(w, r, &in); err != nil {
+		return err
+	}
+	collection, err := s.svc.CreateCollection(r.Context(), in)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"collection": collection})
+	return nil
+}
+
+func (s *Server) updateCollection(w http.ResponseWriter, r *http.Request) error {
+	var in service.CollectionInput
+	if err := s.decode(w, r, &in); err != nil {
+		return err
+	}
+	collection, err := s.svc.UpdateCollection(r.Context(), r.PathValue("id"), in)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"collection": collection})
+	return nil
+}
+
+func (s *Server) deleteCollection(w http.ResponseWriter, r *http.Request) error {
+	if err := s.svc.DeleteCollection(r.Context(), r.PathValue("id")); err != nil {
+		return err
+	}
+	writeNoContent(w)
+	return nil
+}
+
 func (s *Server) listMaps(w http.ResponseWriter, r *http.Request) error {
 	maps, err := s.svc.ListMaps(r.Context(), r.PathValue("id"))
 	if err != nil {

@@ -133,6 +133,7 @@
   "projects": [
     {
       "id": "prj_1a2b3c4d5e6f", "name": "商城", "description": "…",
+      "collection_id": "col_1a2b3c4d5e6f",
       "created_at": "…", "updated_at": "…",
       "map_count": 2, "open_questions": 5, "unacked_revisions": 1, "artifact_count": 1
     }
@@ -140,13 +141,15 @@
 }
 ```
 
-`POST /api/projects`，请求体 `{"name":"商城","description":"…"}` → `201 {"project": {同上单个对象}}`。
+`collection_id` 为所属项目集的 id，未归入任何项目集时为空字符串 `""`。
+
+`POST /api/projects`，请求体 `{"name":"商城","description":"…","collection_id":"col_…"}` → `201 {"project": {同上单个对象}}`。`collection_id` 可省略（未分组）；给出时必须是已存在的项目集，否则返回 `404`。
 
 `GET /api/projects/{id}`
 
 ```json
 {
-  "project": {"id": "prj_…", "name": "商城", "description": "…", "created_at": "…", "updated_at": "…"},
+  "project": {"id": "prj_…", "name": "商城", "description": "…", "collection_id": "", "created_at": "…", "updated_at": "…"},
   "maps": [
     {
       "id": "map_…", "major": 1, "title": "用户登录与注册",
@@ -167,7 +170,32 @@
 `latest_version` 在尚未发布时为 `null`。`draft_dirty` 表示草稿与最近一次发布存在差异。
 
 `PATCH /api/projects/{id}`，请求体 `{"name":"…","description":"…"}` → `200 {"project": …}`。
+
+请求体可带 `collection_id` 用于把项目移入或移出项目集：省略该字段表示保持原所属项目集不变；传空字符串 `""` 表示移出（变为未分组）；传项目集 id 表示移入，该项目集不存在时返回 `404`。只移动项目不会改变 `updated_at`。
 `DELETE /api/projects/{id}` → `204`。
+
+## 项目集
+
+项目集用于把项目分类管理。一个项目最多属于一个项目集；删除项目集不会删除其中的项目，它们会变为未分组。
+
+`GET /api/collections`
+
+```json
+{
+  "collections": [
+    {
+      "id": "col_1a2b3c4d5e6f", "name": "客户项目", "description": "…",
+      "project_count": 3, "created_at": "…", "updated_at": "…"
+    }
+  ]
+}
+```
+
+`POST /api/collections`，请求体 `{"name":"客户项目","description":"…"}` → `201 {"collection": {同上单个对象}}`。名称必填、最多 100 个字符且不能重复（重名返回 `409`）；描述最多 2000 个字符。
+`PATCH /api/collections/{id}`，请求体 `{"name":"…","description":"…"}` → `200 {"collection": …}`。
+`DELETE /api/collections/{id}` → `204`，其中的项目变为未分组。
+
+`project_count` 是该项目集下的项目数量。项目集不存在时返回 `404`。
 
 ## 导图
 
