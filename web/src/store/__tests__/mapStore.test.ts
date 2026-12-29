@@ -34,6 +34,8 @@ function makeMapInfo(overrides: Partial<MapInfo> = {}): MapInfo {
     project_id: 'prj_test',
     major: 1,
     title: '测试导图',
+    own_title: '测试导图',
+    project_name: '测试项目',
     version: 'v1.0',
     latest_minor: 0,
     latest_published_at: null,
@@ -58,6 +60,21 @@ describe('mapStore 编辑器状态管理', () => {
     expect(s.saveState).toBe('saved');
     expect(s.undoStack).toHaveLength(0);
     expect(s.selectedNodeId).toBe('r');
+  });
+
+  it('loadMapData 以自有标题为可编辑标题，并保留项目标题用于继承', () => {
+    useMapStore
+      .getState()
+      .loadMapData(
+        { map: makeMapInfo({ title: '测试项目', own_title: '', project_name: '测试项目' }), draft: makeDraft() },
+        { preserveView: false },
+      );
+    expect(useMapStore.getState().title).toBe('');
+    expect(useMapStore.getState().projectTitle).toBe('测试项目');
+
+    useMapStore.getState().loadMapData({ map: makeMapInfo(), draft: makeDraft() }, { preserveView: false });
+    expect(useMapStore.getState().title).toBe('测试导图');
+    expect(useMapStore.getState().projectTitle).toBe('测试项目');
   });
 
   it('addChild 新建合法 ID 子节点、置 dirty 并展开父节点', () => {

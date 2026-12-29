@@ -29,10 +29,14 @@ var kindPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 
 // ArtifactDTO is the JSON shape of an artifact.
 type ArtifactDTO struct {
-	ID                string     `json:"id"`
-	ProjectID         string     `json:"project_id"`
-	Kind              string     `json:"kind"`
-	Name              string     `json:"name"`
+	ID        string `json:"id"`
+	ProjectID string `json:"project_id"`
+	Kind      string `json:"kind"`
+	// Name is the effective title: the artifact's own name, or the project
+	// name when the artifact has none.
+	Name string `json:"name"`
+	// OwnName is the name stored on the artifact; empty means it inherits.
+	OwnName           string     `json:"own_name"`
 	Description       string     `json:"description"`
 	CreatedAt         time.Time  `json:"created_at"`
 	UpdatedAt         time.Time  `json:"updated_at"`
@@ -92,9 +96,10 @@ type PublishArtifactResult struct {
 	Created         bool               `json:"created"`
 }
 
-func artifactDTO(a store.Artifact, latest *store.ArtifactVersion, count int) ArtifactDTO {
+func artifactDTO(a store.Artifact, latest *store.ArtifactVersion, count int, projectName string) ArtifactDTO {
 	dto := ArtifactDTO{
-		ID: a.ID, ProjectID: a.ProjectID, Kind: a.Kind, Name: a.Name, Description: a.Description,
+		ID: a.ID, ProjectID: a.ProjectID, Kind: a.Kind,
+		Name: effectiveTitle(a.Name, projectName), OwnName: a.Name, Description: a.Description,
 		CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt, VersionCount: count,
 	}
 	if latest != nil {
@@ -117,6 +122,10 @@ func artifactVersionDTO(v store.ArtifactVersion) ArtifactVersionDTO {
 }
 
 func (s *Service) listArtifacts(ctx context.Context, c *store.Conn, projectID string) ([]ArtifactDTO, error) {
+	p, err := mustGetProject(ctx, c, projectID)
+	if err != nil {
+		return nil, err
+	}
 	list, err := c.ListArtifacts(ctx, projectID)
 	if err != nil {
 		return nil, err
@@ -131,7 +140,7 @@ func (s *Service) listArtifacts(ctx context.Context, c *store.Conn, projectID st
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, artifactDTO(list[i], latest, n))
+		out = append(out, artifactDTO(list[i], latest, n, p.Name))
 	}
 	return out, nil
 }
@@ -152,6 +161,10 @@ func (s *Service) GetArtifact(ctx context.Context, id string) (*ArtifactView, er
 	if err != nil {
 		return nil, err
 	}
+	p, err := mustGetProject(ctx, c, a.ProjectID)
+	if err != nil {
+		return nil, err
+	}
 	versions, err := c.ListArtifactVersions(ctx, id)
 	if err != nil {
 		return nil, err
@@ -164,8 +177,75 @@ func (s *Service) GetArtifact(ctx context.Context, id string) (*ArtifactView, er
 	for _, v := range versions {
 		out.Versions = append(out.Versions, artifactVersionDTO(v))
 	}
-	out.Artifact = artifactDTO(*a, latest, len(versions))
+	out.Artifact = artifactDTO(*a, latest, len(versions), p.Name)
 	return out, nil
+}
+
+// ArtifactInput is the rename payload. An empty name makes the artifact
+// inherit the project title.
+type ArtifactInput struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+// UpdateArtifact changes the title and description of an artifact. An empty
+// name makes the artifact inherit the project title; another artifact of the
+// same project and kind may not already use the new name, the empty one
+// included, because the store keeps names unique per project and kind.
+func (s *Service) UpdateArtifact(ctx context.Context, id string, in ArtifactInput) (*ArtifactDTO, error) {
+	name, err := cleanText("产物名称", in.Name, 100, false)
+	if err != nil {
+		return nil, err
+	}
+	desc, err := cleanText("产物描述", in.Description, 2000, false)
+	if err != nil {
+		return nil, err
+	}
+	var out ArtifactDTO
+	err = s.st.WithTx(ctx, func(c *store.Conn) error {
+		a, err := mustGetArtifact(ctx, c, id)
+		if err != nil {
+			return err
+		}
+		p, err := mustGetProject(ctx, c, a.ProjectID)
+		if err != nil {
+			return err
+		}
+		if name != a.Name {
+			other, err := c.FindArtifact(ctx, a.ProjectID, a.Kind, name)
+			if err == nil && other.ID != a.ID {
+				if name == "" {
+					return apperr.Conflict("同一项目下已存在未命名的同类产物，请先为它设置标题")
+				}
+				return apperr.Conflict("同一项目下已存在同名的产物：%s", name)
+			}
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
+		}
+		now := s.now()
+		if err := c.UpdateArtifact(ctx, a.ID, name, desc, now); err != nil {
+			return err
+		}
+		if err := c.TouchProject(ctx, a.ProjectID, now); err != nil {
+			return err
+		}
+		a.Name, a.Description, a.UpdatedAt = name, desc, now
+		latest, err := c.LatestArtifactVersion(ctx, a.ID)
+		if err != nil {
+			return err
+		}
+		n, err := c.CountArtifactVersions(ctx, a.ID)
+		if err != nil {
+			return err
+		}
+		out = artifactDTO(*a, latest, n, p.Name)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 func (s *Service) artifactVersion(ctx context.Context, id string, version int) (*store.ArtifactVersion, error) {
@@ -223,7 +303,11 @@ func (s *Service) DownloadZip(ctx context.Context, id string, version int) (stri
 	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
 		return "", "", apperr.NotFound("产物文件缺失：v%d", version)
 	}
-	return path, a.Name + "-v" + strconv.Itoa(version) + ".zip", nil
+	p, err := mustGetProject(ctx, c, a.ProjectID)
+	if err != nil {
+		return "", "", err
+	}
+	return path, effectiveTitle(a.Name, p.Name) + "-v" + strconv.Itoa(version) + ".zip", nil
 }
 
 // ServeRender serves a file of a package version for a signed render URL.
@@ -270,7 +354,7 @@ func (s *Service) PublishArtifact(ctx context.Context, in PublishArtifactInput) 
 	if s.arts == nil {
 		return nil, apperr.Internal(errors.New("产物存储未初始化"))
 	}
-	name, err := cleanText("产物名称", in.Name, 100, true)
+	name, err := cleanText("产物名称", in.Name, 100, false)
 	if err != nil {
 		return nil, err
 	}
@@ -314,10 +398,13 @@ func (s *Service) PublishArtifact(ctx context.Context, in PublishArtifactInput) 
 	var art store.Artifact
 	created := false
 	version := 0
+	var projectName string
 	err = s.st.WithTx(ctx, func(c *store.Conn) error {
-		if _, err := mustGetProject(ctx, c, in.ProjectID); err != nil {
+		p, err := mustGetProject(ctx, c, in.ProjectID)
+		if err != nil {
 			return err
 		}
+		projectName = p.Name
 		existing, err := c.FindArtifact(ctx, in.ProjectID, kind, name)
 		if errors.Is(err, store.ErrNotFound) {
 			art = store.Artifact{
@@ -380,7 +467,7 @@ func (s *Service) PublishArtifact(ctx context.Context, in PublishArtifactInput) 
 		renderURL = strings.TrimRight(in.Base, "/") + renderURL
 	}
 	return &PublishArtifactResult{
-		Artifact:        artifactDTO(art, &ver, version),
+		Artifact:        artifactDTO(art, &ver, version, projectName),
 		Version:         artifactVersionDTO(ver),
 		RenderURL:       renderURL,
 		RenderExpiresAt: exp,

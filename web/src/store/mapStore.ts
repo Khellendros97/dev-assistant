@@ -32,7 +32,10 @@ export interface MapStoreState {
   mapId: string | null;
   projectId: string | null;
   major: number;
+  /** 导图自己的标题，可编辑；为空表示继承项目标题 */
   title: string;
+  /** 项目标题，title 为空时的有效标题 */
+  projectTitle: string;
   nextVersion: string;
   latestMinor: number | null;
   hasUnpublishedChanges: boolean;
@@ -147,6 +150,7 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   projectId: null,
   major: 1,
   title: '',
+  projectTitle: '',
   nextVersion: 'v1.0',
   latestMinor: null,
   hasUnpublishedChanges: false,
@@ -185,7 +189,8 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
       mapId: data.map.id,
       projectId: data.map.project_id,
       major: data.map.major,
-      title: data.map.title,
+      title: data.map.own_title ?? '',
+      projectTitle: data.map.project_name ?? '',
       nextVersion: data.map.next_version,
       latestMinor: data.map.latest_minor,
       hasUnpublishedChanges: data.map.has_unpublished_changes,

@@ -441,6 +441,19 @@ func (s *Server) getArtifact(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+func (s *Server) updateArtifact(w http.ResponseWriter, r *http.Request) error {
+	var in service.ArtifactInput
+	if err := s.decode(w, r, &in); err != nil {
+		return err
+	}
+	a, err := s.svc.UpdateArtifact(r.Context(), r.PathValue("id"), in)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"artifact": a})
+	return nil
+}
+
 func (s *Server) renderURL(w http.ResponseWriter, r *http.Request) error {
 	version, err := pathInt(r, "n")
 	if err != nil {

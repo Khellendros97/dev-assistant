@@ -1626,6 +1626,108 @@ try {
     await page.getByTestId('share-dialog').waitFor({ state: 'hidden', timeout: 8000 });
   });
 
+  // 17b. 标题继承：导图与产物标题留空时继承项目标题，单独设置后显示自身标题
+  await step('标题继承：导图与产物标题留空时继承项目标题、单独设置后显示自身标题', async () => {
+    // 导图：不填标题与根节点文本直接创建
+    await page.goto(`${BASE}/p/${projectId}?tab=maps`, { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('map-create-button').waitFor({ state: 'visible', timeout: 8000 });
+    await page.getByTestId('map-create-button').click();
+    assert.equal(await page.getByTestId('map-title-input').inputValue(), '');
+    await page.getByTestId('map-create-submit').click();
+    await page.waitForURL(new RegExp(`/p/${projectId}/m/[^/?]+`), { timeout: 10000 });
+    const inheritedMapId = new URL(page.url()).pathname.split('/m/')[1].split('?')[0];
+    assert.notEqual(inheritedMapId, mapId, '应创建出新的导图');
+
+    const inherited = await api(context, 'GET', `/api/maps/${inheritedMapId}`);
+    assert.equal(inherited.status, 200);
+    assert.equal(inherited.data.map.title, projectName, '未设置标题的导图应继承项目标题');
+    assert.equal(inherited.data.map.own_title, '', 'own_title 应为空');
+    assert.equal(inherited.data.map.project_name, projectName);
+    assert.equal(inherited.data.draft.root.text, projectName, '根节点文本应默认取有效标题');
+
+    // 项目详情页导图卡片显示继承提示
+    await page.goto(`${BASE}/p/${projectId}?tab=maps`, { waitUntil: 'domcontentloaded' });
+    await page.getByText('继承项目标题').first().waitFor({ state: 'visible', timeout: 8000 });
+
+    // 编辑器：标题输入框为空，占位符为有效标题；填写后自动保存为自身标题，清空后恢复继承
+    await page.goto(`${BASE}/p/${projectId}/m/${inheritedMapId}`, { waitUntil: 'domcontentloaded' });
+    const titleInput = page.getByTestId('map-title-input');
+    await titleInput.waitFor({ state: 'visible', timeout: 8000 });
+    assert.equal(await titleInput.inputValue(), '', '编辑器标题输入框应为空（未单独设置）');
+    assert.equal(await titleInput.getAttribute('placeholder'), projectName, '占位符应为有效标题');
+
+    const ownMapTitle = `标题继承导图-${runId}`;
+    await titleInput.fill(ownMapTitle);
+    await waitFor('导图标题自动保存为自身标题', async () => {
+      const r = await api(context, 'GET', `/api/maps/${inheritedMapId}`);
+      return r.status === 200 && r.data.map.own_title === ownMapTitle && r.data.map.title === ownMapTitle ? true : null;
+    }, 10000);
+
+    await titleInput.fill('');
+    await waitFor('清空导图标题后恢复继承项目标题', async () => {
+      const r = await api(context, 'GET', `/api/maps/${inheritedMapId}`);
+      return r.status === 200 && r.data.map.own_title === '' && r.data.map.title === projectName ? true : null;
+    }, 10000);
+
+    // 产物：MCP 不传 name 发布，标题继承项目标题
+    const zip = makeZip({
+      'index.html':
+        '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>继承标题</title></head><body><h1>继承标题</h1></body></html>',
+    }).toString('base64');
+    // 本步骤在「MCP 令牌吊销」场景之后执行，先新建一个临时 MCP 令牌，用完即吊销
+    const tmpToken = await api(context, 'POST', '/api/mcp-tokens', { name: `e2e-title-${runId}` });
+    assert.equal(tmpToken.status, 201, `新建临时 MCP 令牌应 201，实际 ${tmpToken.status}`);
+    const tmpSecret = tmpToken.data.secret;
+    const tmpTokenId = tmpToken.data.token?.id;
+    assert.ok(tmpSecret, '新建令牌应返回一次性明文');
+
+    const unnamed = await mcpCallTool(tmpSecret, 'publish_artifact', {
+      project_id: projectId,
+      kind: 'flowchart',
+      description: 'E2E 未命名产物',
+      note: 'v1',
+      source: { content_base64: zip },
+    });
+    const unnamedId = unnamed.artifact_id || unnamed.id || unnamed.artifact?.id;
+    assert.ok(unnamedId, `publish_artifact 返回异常：${JSON.stringify(unnamed).slice(0, 300)}`);
+
+    const list = await api(context, 'GET', `/api/projects/${projectId}/artifacts`);
+    assert.equal(list.status, 200);
+    const item = list.data.artifacts.find((a) => a.id === unnamedId);
+    assert.ok(item, '产物列表应包含未命名产物');
+    assert.equal(item.name, projectName, '未命名产物应继承项目标题');
+    assert.equal(item.own_name, '', 'own_name 应为空');
+
+    // 产物页：编辑标题对话框
+    await page.goto(`${BASE}/p/${projectId}/a/${unnamedId}`, { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('artifact-edit-button').waitFor({ state: 'visible', timeout: 8000 });
+    await page.getByTestId('artifact-edit-button').click();
+    assert.equal(await page.getByTestId('artifact-name-input').inputValue(), '');
+
+    const ownArtifactTitle = `标题继承产物-${runId}`;
+    await page.getByTestId('artifact-name-input').fill(ownArtifactTitle);
+    await page.getByTestId('artifact-edit-submit').click();
+    await page.getByTestId('artifact-name-input').waitFor({ state: 'hidden', timeout: 8000 });
+    await waitFor('产物标题保存为自身标题', async () => {
+      const r = await api(context, 'GET', `/api/artifacts/${unnamedId}`);
+      return r.status === 200 && r.data.artifact.own_name === ownArtifactTitle && r.data.artifact.name === ownArtifactTitle
+        ? true
+        : null;
+    }, 8000);
+
+    await page.getByTestId('artifact-edit-button').click();
+    await page.getByTestId('artifact-name-input').fill('');
+    await page.getByTestId('artifact-edit-submit').click();
+    await waitFor('清空产物标题后恢复继承项目标题', async () => {
+      const r = await api(context, 'GET', `/api/artifacts/${unnamedId}`);
+      return r.status === 200 && r.data.artifact.own_name === '' && r.data.artifact.name === projectName ? true : null;
+    }, 8000);
+    if (tmpTokenId) {
+      await api(context, 'DELETE', `/api/mcp-tokens/${tmpTokenId}`);
+    }
+    await shot('17b-title-inheritance');
+  });
+
   // 18. 退出登录 + 未登录访问受保护路由重定向
   await step('退出登录 nav-logout 后回到 /login，访问受保护页面重定向到登录页', async () => {
     await page.getByTestId('nav-logout').first().click();

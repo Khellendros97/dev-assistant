@@ -202,11 +202,11 @@ func createMapSchema() *jsonschema.Schema {
 		Type: "object",
 		Properties: map[string]*jsonschema.Schema{
 			"project_id": {Type: "string", Description: "项目 ID"},
-			"title":      {Type: "string", Description: "导图标题"},
-			"root_text":  {Type: "string", Description: "根节点文字，可省略，默认与标题相同"},
+			"title":      {Type: "string", Description: "导图标题，可省略或留空；留空时继承项目标题"},
+			"root_text":  {Type: "string", Description: "根节点文字，可省略，默认与标题相同（标题为空时用项目名称）"},
 			"nodes":      {Type: "array", Items: &jsonschema.Schema{Ref: "#/$defs/node"}, Description: "初始节点（相对根节点），可省略"},
 		},
-		Required: []string{"project_id", "title"},
+		Required: []string{"project_id"},
 		Defs:     map[string]*jsonschema.Schema{"node": nodeSchema()},
 	}
 }

@@ -11,6 +11,7 @@
 - **项目与思维导图**：一个项目下可建多张导图；节点类型有 `topic`（主题）、`question`（待澄清问题）、`decision`（已确定的决策）、`note`（备注）。问题节点可附带建议选项 `options`，回答 `answer` 非空即视为已回答。
 - **项目集分类**：项目列表页左侧可新建、编辑、删除项目集，把项目分类存放（一个项目最多属于一个项目集）；按项目集筛选，或用卡片上的「移动到项目集」随时改归属。删除项目集不会删除其中的项目，它们会回到「未分组」。
 - **分享协作链接**：项目详情页可生成 7 天有效的协作链接（`/s/{token}`），发给无需登录的协作者填写导图中的问题回答。链接只对这一个项目有效，且只能填写回答：不能改导图结构、不能发布版本、不能看产物；可随时吊销，明文只显示一次。
+- **标题继承**：导图与产物都可以单独设置标题，标题留空时显示项目标题。新建导图时标题可不填；编辑器标题输入框为空时以项目标题作占位符；项目详情页的导图卡片与产物页会标注「继承项目标题」；产物页可随时改名或清空标题。
 - **草稿与版本发布**：每张导图共享一份草稿，发布生成不可变快照（`v{major}.{minor}`），自动计算结构化变更与 Markdown 变更记录，支持任意两个版本对比、预览下次发布的变更、恢复历史版本到草稿。
 - **人机协同澄清**：agent 通过 MCP 建导图、加问题、发布并拿到 `clarify_url` 发给用户；用户在 Web 端填回答、改导图并发布小版本；agent 用 `get_changes` 读取变更记录。
 - **产物托管与沙箱预览**：agent 上传 zip 包（如 HTML 架构图、流程图、方案文档），同名同 `kind` 自动累加产物版本；用户在 Web 端沙箱 iframe 中在线预览、切换版本、下载原 zip，或直接把带签名的 `render_url` 发给他人查看。
@@ -257,7 +258,7 @@ curl -sS -X POST 'http://<主机>:3100/mcp' \
 | 2 | `create_project` | `name`（必填，≤100 字符）、`description`（可选，≤2000 字符） | `{"project": {...}}`：`ProjectDTO`（`id`、`name`、`description`、`created_at`、`updated_at` 及各计数字段）。 |
 | 3 | `get_project` | `project_id`（必填） | `{"project": {...}, "maps": [...], "artifacts": [...]}`：项目详情、各导图摘要、产物摘要。 |
 | 4 | `list_maps` | `project_id`（必填） | `{"project_id", "maps":[...]}`：每张导图的 `id`、`major`、`title`、`latest_version`、`latest_minor`、`draft_dirty`、`open_questions`、`unacked_revisions` 等。 |
-| 5 | `create_map` | `project_id`、`title`（必填，标题 ≤200 字符）；可选 `root_text`（默认同 `title`）、`nodes`（`NodeSpec` 数组） | `{"map_id", "project_id", "title", "version": null, "published": false, "root_node_id", "clarify_url"}`；传了 `nodes` 且成功时还含 `node_ids`，失败时含 `warning`（导图已建成功）。 |
+| 5 | `create_map` | `project_id`（必填）；可选 `title`（标题 ≤200 字符，留空时继承项目标题）、`root_text`（默认同有效标题）、`nodes`（`NodeSpec` 数组） | `{"map_id", "project_id", "title", "version": null, "published": false, "root_node_id", "clarify_url"}`；传了 `nodes` 且成功时还含 `node_ids`，失败时含 `warning`（导图已建成功）。 |
 | 6 | `get_map` | `map_id`（必填）；可选 `version`（如 `"1.2"`/`"v1.2"`）、`include_draft`（默认 `false`）、`format`（`tree` 默认 / `markdown`） | `format=tree`：`{"map", "source": "draft"\|"published", "version", "tree": {"root": {...}}, "node_count", "open_questions"}`。`format=markdown`：纯文本 Markdown 大纲 + 待澄清问题 node_id 列表。注：默认读取最新已发布版本，若该导图从未发布过则回退返回草稿（`source: "draft"`）；`include_draft=true` 优先返回当前草稿。 |
 | 7 | `add_nodes` | `map_id`、`parent_id`、`nodes`（均必填；`nodes` 中每项 `text` 必填，`type` 默认 `topic`，可选 `note`/`options`/`answer`/`children`） | `{"node_ids": [...], "draft_rev", "note"}`：`node_ids` 按深度优先创建顺序排列（每个节点自身在前、其子节点紧随其后），顺序对应输入 `nodes`。 |
 | 8 | `update_node` | `map_id`、`node_id`（必填）；可选 `text`、`type`、`note`、`options`、`answer` | `{"node": {...}, "draft_rev"}`：部分更新，未传（`null`）的字段保持不变；`note`/`answer` 传 `""`、`options` 传 `[]` 可清空。 |
@@ -267,7 +268,7 @@ curl -sS -X POST 'http://<主机>:3100/mcp' \
 | 12 | `publish_map` | `map_id`（必填）；可选 `note`（≤2000 字符） | `{"map_id", "project_id", "version", "published_at", "changelog_md", "open_questions", "clarify_url", "next_step"}`：以 `published_by="agent"` 发布下一个小版本。草稿与上次发布无差异时报 400。 |
 | 13 | `list_revisions` | `map_id`（必填） | `{"map_id", "revisions": [...]}`：按 `minor` 倒序的版本列表（含 `minor`、`version`、`published_by`、`published_at`、`note`、`acked_at`、`summary`，**不含** `changelog_md` 和 `changes` 详情字段）。 |
 | 14 | `get_changes` | `project_id`（必填）；可选 `map_id`、`since_version`（如 `"1.0"` 或 `"v1.0"`） | 返回 **2 段 text content**：第 1 段是拼好的 Markdown 变更说明文本；第 2 段是 JSON 字符串 `{"changes":[{"map_id","title","from_version","to_version","latest_version","has_newer","revisions":[含完整 changelog_md 与 changes 的修订对象]}]}`。 |
-| 15 | `publish_artifact` | `project_id`、`name`（必填）；`source`（必填，`file_path`/`url`/`content_base64` 三选一）；可选 `kind`、`description`、`note`、`entry` | `{"artifact", "version", "render_url", "render_expires_at", "created", "next_step"}`：`render_url` 为带 7 天有效期的绝对签名 URL。 |
+| 15 | `publish_artifact` | `project_id`、`source`（必填，`file_path`/`url`/`content_base64` 三选一）；可选 `name`（留空时继承项目标题；同名同 `kind` 的产物会新增一个版本）、`kind`、`description`、`note`、`entry` | `{"artifact", "version", "render_url", "render_expires_at", "created", "next_step"}`：`render_url` 为带 7 天有效期的绝对签名 URL。 |
 | 16 | `list_artifacts` | `project_id`（必填） | `{"project_id", "artifacts": [...]}`：项目下每个产物及其最新版本号（`latest_version`）、版本总数（`version_count`）等摘要。 |
 | 17 | `get_artifact` | `artifact_id`（必填）；可选 `version`（整数版本号，省略取最新） | `{"artifact", "version", "versions", "render_url", "render_expires_at"}`：其中 `version` 是指定版本的完整对象（含 `files` 文件清单、`entry`、`zip_size` 等），`versions` 是所有版本的简要列表（`version`、`note`、`published_by`、`published_at`，按版本倒序）。 |
 
@@ -342,7 +343,7 @@ curl -sS -X POST 'http://<主机>:3100/mcp' \
   - 问题回答 `answer`：最多 `MaxAnswerLen = 20000` 个字符
   - 建议答案 `options`：最多 `MaxOptions = 20` 条，每条最多 `MaxOptionLen = 500` 个字符
   - 节点 ID：非空、长度 ≤ 40，只能包含英文字母、数字、`_`、`-`（服务端自动生成的格式为 `n_` 加 12 位小写十六进制；`PUT /draft` 由 Web 提交时前端本地新建的节点也遵循同一字符集），树内唯一
-  - 导图标题 `title`：1–200 字符；项目名称：1–100 字符，项目描述 ≤ 2000 字符；项目集名称：1–100 字符且不能与已有项目集重名，项目集描述 ≤ 2000 字符；协作链接备注 ≤ 200 字符；发布备注 `note` ≤ 2000 字符；产物名称 ≤ 100 字符，产物描述与产物版本备注 ≤ 2000 字符。
+  - 导图标题 `title`：可留空（留空时继承项目标题），最多 200 字符；项目名称：1–100 字符，项目描述 ≤ 2000 字符；项目集名称：1–100 字符且不能与已有项目集重名，项目集描述 ≤ 2000 字符；协作链接备注 ≤ 200 字符；发布备注 `note` ≤ 2000 字符；产物名称：可留空（留空时继承项目标题），最多 100 字符，产物描述与产物版本备注 ≤ 2000 字符。
 
 ### 变更类型（`kind`）与 `summary`
 
@@ -470,10 +471,10 @@ curl -sS -X POST 'http://<主机>:3100/mcp' \
 | 项目 | `GET /api/projects`、`POST /api/projects`（201）、`GET /api/projects/{id}`（含 `maps`、`artifacts`）、`PATCH /api/projects/{id}`、`DELETE /api/projects/{id}`（级联删除导图、修订、产物记录并清理产物磁盘文件，204） |
 | 项目集 | `GET /api/collections`、`POST /api/collections`（201）、`PATCH /api/collections/{id}`、`DELETE /api/collections/{id}`（其中的项目变为未分组，204）。项目对象带 `collection_id`，`POST`/`PATCH /api/projects` 可用 `collection_id` 指定或改变归属（省略=不变、空串=移出） |
 | 分享协作 | `GET /api/projects/{id}/shares`、`POST /api/projects/{id}/shares`（201，返回一次性 `path`/`url`）、`DELETE /api/shares/{id}`（吊销，204）；公开协作接口 `GET /api/share/{token}`、`GET /api/share/{token}/maps/{mapID}`、`PUT /api/share/{token}/maps/{mapID}/answers`（无需会话，只读问题并提交回答） |
-| 导图（项目下） | `GET /api/projects/{id}/maps`、`POST /api/projects/{id}/maps`（201） |
+| 导图（项目下） | `GET /api/projects/{id}/maps`、`POST /api/projects/{id}/maps`（201；`title` 可留空，留空继承项目标题） |
 | 导图编辑与发布 | `GET /api/maps/{id}`、`GET /api/maps/{id}/meta`、`PUT /api/maps/{id}/draft`、`GET /api/maps/{id}/preview-changelog`、`POST /api/maps/{id}/publish`（201）、`POST /api/maps/{id}/restore`（200） |
 | 版本与差异 | `GET /api/maps/{id}/revisions`、`GET /api/maps/{id}/revisions/{minor}`（返回 `{"revision": {…修订字段, "snapshot": {"root":…}}}`）、`GET /api/maps/{id}/diff?from=<minor>&to=<minor\|draft>`、`GET /api/maps/{id}/changes?since=1.0`（不改已读状态） |
-| 产物 | `GET /api/projects/{id}/artifacts`、`GET /api/artifacts/{id}`、`GET /api/artifacts/{id}/versions/{n}/render-url`（返回站内相对签名 URL）、`GET /api/artifacts/{id}/versions/{n}/download`（下载 `application/zip`） |
+| 产物 | `GET /api/projects/{id}/artifacts`、`GET /api/artifacts/{id}`、`PATCH /api/artifacts/{id}`（改标题与描述；名称留空=继承项目标题，同项目同 `kind` 名称冲突返回 409）、`GET /api/artifacts/{id}/versions/{n}/render-url`（返回站内相对签名 URL）、`GET /api/artifacts/{id}/versions/{n}/download`（下载 `application/zip`）。产物对象带 `name`（有效标题）与 `own_name`（自身标题，空表示继承） |
 | 待办与健康检查 | `GET /api/inbox`、`GET /api/health`（公开，返回 `{"status":"ok","version":"0.1.0"}`） |
 
 ### `/api` 以外的 HTTP 路由

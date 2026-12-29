@@ -122,7 +122,7 @@ func (h *handlers) listMaps(ctx context.Context, _ *mcp.CallToolRequest, in proj
 
 type createMapInput struct {
 	ProjectID string             `json:"project_id"`
-	Title     string             `json:"title"`
+	Title     string             `json:"title,omitempty" jsonschema:"导图标题，可省略或留空；留空时继承项目标题"`
 	RootText  string             `json:"root_text,omitempty"`
 	Nodes     []mindmap.NodeSpec `json:"nodes,omitempty"`
 }
@@ -425,7 +425,7 @@ type artifactSourceInput struct {
 
 type publishArtifactInput struct {
 	ProjectID   string              `json:"project_id" jsonschema:"项目 ID"`
-	Name        string              `json:"name" jsonschema:"产物名称；同名同 kind 的产物会新增一个版本"`
+	Name        string              `json:"name,omitempty" jsonschema:"产物名称，可留空；留空时继承项目标题；同名同 kind 的产物会新增一个版本"`
 	Kind        string              `json:"kind,omitempty" jsonschema:"产物类别，如 architecture、flowchart、doc；须匹配 ^[a-z0-9][a-z0-9_-]{0,31}$（首字符为小写字母或数字，总长不超过 32），默认 architecture"`
 	Description string              `json:"description,omitempty" jsonschema:"产物说明，可省略"`
 	Note        string              `json:"note,omitempty" jsonschema:"版本备注，可省略"`

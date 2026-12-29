@@ -251,7 +251,7 @@
 
 `GET /api/projects/{id}/maps` → `{"maps": [同项目详情中的 maps 元素]}`。
 
-`POST /api/projects/{id}/maps`，请求体 `{"title":"用户登录与注册","root_text":"…"}`（`root_text` 可省略，默认等于 `title`）→ `201 {"map": {…同上元素，draft_dirty 为 false，latest_version 为 null}}`。
+`POST /api/projects/{id}/maps`，请求体 `{"title":"用户登录与注册","root_text":"…"}`（`title` 可省略或留空，留空时导图标题继承项目标题；`root_text` 可省略，默认等于有效标题）→ `201 {"map": {…同上元素，draft_dirty 为 false，latest_version 为 null}}`。导图元素中的 `title` 始终是有效标题（永不为空），`own_title` 是导图自己设置的标题（空串表示继承），`project_name` 是所属项目标题。
 
 `GET /api/maps/{id}`
 
@@ -259,6 +259,7 @@
 {
   "map": {
     "id": "map_…", "project_id": "prj_…", "major": 1, "title": "用户登录与注册",
+    "own_title": "用户登录与注册", "project_name": "订单履约",
     "version": "v1.1", "latest_minor": 1, "latest_published_at": "…",
     "draft_rev": 7, "draft_updated_at": "…",
     "has_unpublished_changes": true, "open_questions": 2, "next_version": "v1.2"
@@ -276,7 +277,7 @@
 
 从未发布过时 `latest_minor` 与 `latest_published_at` 为 `null`；首个发布版本的 `minor` 为 `0`（版本号 `v{major}.0`）。`PUT /draft` 与 `POST /restore` 的 `200` 响应也是这个对象。
 
-`PUT /api/maps/{id}/draft`，请求体 `{"base_rev": 6, "title": "可选新标题", "tree": {"root": {节点}}}`
+`PUT /api/maps/{id}/draft`，请求体 `{"base_rev": 6, "title": "可选新标题", "tree": {"root": {节点}}}`（`title` 传空串表示清除自身标题、恢复继承项目标题）
 
 ```json
 // 200：同 GET /meta 的对象
@@ -328,7 +329,7 @@
 
 ```json
 {
-  "artifact": {"id": "art_…", "project_id": "prj_…", "kind": "architecture", "name": "系统架构图", "description": "…", "created_at": "…", "updated_at": "…", "latest_version": 2, "latest_published_at": "…", "version_count": 2},
+  "artifact": {"id": "art_…", "project_id": "prj_…", "kind": "architecture", "name": "系统架构图", "own_name": "系统架构图", "description": "…", "created_at": "…", "updated_at": "…", "latest_version": 2, "latest_published_at": "…", "version_count": 2},
   "versions": [
     {
       "version": 2, "note": "…", "entry": "index.html", "zip_size": 20480, "file_count": 5,
@@ -340,6 +341,10 @@
 ```
 
 `versions` 按版本号倒序。
+
+`name` 始终是有效标题（永不为空），`own_name` 是产物自己设置的标题（空串表示继承项目标题）。
+
+`PATCH /api/artifacts/{id}`，请求体 `{"name":"新标题","description":"…"}` → `200 {"artifact": {…同上 artifact 对象}}`。`name` 留空表示清除自身标题、继承项目标题。同一项目同一 `kind` 下名称冲突时返回 `409`：与已有命名产物同名报 `同一项目下已存在同名的产物：{name}`，已有未命名产物时再把另一个产物改为留空报 `同一项目下已存在未命名的同类产物，请先为它设置标题`。
 
 `GET /api/artifacts/{id}/versions/{n}/render-url` → `{"url": "/a/art_…/2/<签名>/index.html", "expires_at": "…"}`。该 URL 的路径前缀自带签名，iframe 内的相对路径资源自动携带。
 

@@ -100,6 +100,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/maps/{id}/changes", s.handle(s.mapChanges))
 
 	m.HandleFunc("GET /api/artifacts/{id}", s.handle(s.getArtifact))
+	m.HandleFunc("PATCH /api/artifacts/{id}", s.handle(s.updateArtifact))
 	m.HandleFunc("GET /api/artifacts/{id}/versions/{n}/render-url", s.handle(s.renderURL))
 	m.HandleFunc("GET /api/artifacts/{id}/versions/{n}/download", s.handle(s.downloadArtifact))
 

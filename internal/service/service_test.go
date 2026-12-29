@@ -1030,7 +1030,7 @@ func TestArtifactPublishRenderDownloadAndErrors(t *testing.T) {
 
 	// Invalid publish inputs.
 	b64 := base64.StdEncoding.EncodeToString(zip1)
-	_, err = e.svc.PublishArtifact(ctx, service.PublishArtifactInput{ProjectID: p.ID, Name: "", Source: service.ArtifactSource{ContentBase64: b64}})
+	_, err = e.svc.PublishArtifact(ctx, service.PublishArtifactInput{ProjectID: p.ID, Name: strings.Repeat("名", 101), Source: service.ArtifactSource{ContentBase64: b64}})
 	mustStatus(t, err, http.StatusBadRequest)
 	_, err = e.svc.PublishArtifact(ctx, service.PublishArtifactInput{ProjectID: p.ID, Name: "x", Kind: "BAD KIND", Source: service.ArtifactSource{ContentBase64: b64}})
 	mustStatus(t, err, http.StatusBadRequest)

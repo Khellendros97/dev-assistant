@@ -15,9 +15,13 @@ import (
 
 // MapDTO is the JSON shape of a map in lists.
 type MapDTO struct {
-	ID                string     `json:"id"`
-	Major             int        `json:"major"`
-	Title             string     `json:"title"`
+	ID    string `json:"id"`
+	Major int    `json:"major"`
+	// Title is the effective title: the map's own title, or the project name
+	// when the map has none.
+	Title string `json:"title"`
+	// OwnTitle is the title stored on the map; empty means it inherits.
+	OwnTitle          string     `json:"own_title"`
 	LatestVersion     *string    `json:"latest_version"`
 	LatestMinor       *int       `json:"latest_minor"`
 	LatestPublishedAt *time.Time `json:"latest_published_at"`
@@ -28,10 +32,16 @@ type MapDTO struct {
 
 // MapDetail is the JSON shape of a map in the editor view.
 type MapDetail struct {
-	ID                    string     `json:"id"`
-	ProjectID             string     `json:"project_id"`
-	Major                 int        `json:"major"`
-	Title                 string     `json:"title"`
+	ID        string `json:"id"`
+	ProjectID string `json:"project_id"`
+	Major     int    `json:"major"`
+	// Title is the effective title: the map's own title, or the project name
+	// when the map has none.
+	Title string `json:"title"`
+	// OwnTitle is the title stored on the map; empty means it inherits.
+	OwnTitle string `json:"own_title"`
+	// ProjectName is the project title the map falls back to.
+	ProjectName           string     `json:"project_name"`
 	Version               *string    `json:"version"`
 	LatestMinor           *int       `json:"latest_minor"`
 	LatestPublishedAt     *time.Time `json:"latest_published_at"`
@@ -169,10 +179,11 @@ func (st *mapState) meta(m *store.Map) MapMeta {
 	return meta
 }
 
-func mapDTO(m *store.Map, st *mapState) MapDTO {
+func mapDTO(m *store.Map, st *mapState, projectName string) MapDTO {
 	dto := MapDTO{
-		ID: m.ID, Major: m.Major, Title: m.Title, LatestVersion: st.version(m.Major),
-		DraftDirty: st.dirty, OpenQuestions: st.open,
+		ID: m.ID, Major: m.Major, Title: effectiveTitle(m.Title, projectName), OwnTitle: m.Title,
+		LatestVersion: st.version(m.Major),
+		DraftDirty:    st.dirty, OpenQuestions: st.open,
 	}
 	if st.latest != nil {
 		minor := st.latest.Minor
@@ -186,6 +197,10 @@ func mapDTO(m *store.Map, st *mapState) MapDTO {
 }
 
 func (s *Service) listMaps(ctx context.Context, c *store.Conn, projectID string) ([]MapDTO, error) {
+	p, err := mustGetProject(ctx, c, projectID)
+	if err != nil {
+		return nil, err
+	}
 	maps, err := c.ListMaps(ctx, projectID)
 	if err != nil {
 		return nil, err
@@ -196,7 +211,7 @@ func (s *Service) listMaps(ctx context.Context, c *store.Conn, projectID string)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, mapDTO(&maps[i], st))
+		out = append(out, mapDTO(&maps[i], st, p.Name))
 	}
 	return out, nil
 }
@@ -210,26 +225,31 @@ func (s *Service) ListMaps(ctx context.Context, projectID string) ([]MapDTO, err
 	return s.listMaps(ctx, c, projectID)
 }
 
-// CreateMap adds a map with a single root topic.
+// CreateMap adds a map with a single root topic. An empty title makes the map
+// inherit the project title.
 func (s *Service) CreateMap(ctx context.Context, projectID string, in CreateMapInput) (*MapDTO, error) {
-	title, err := cleanText("导图标题", in.Title, 200, true)
-	if err != nil {
-		return nil, err
-	}
-	rootText := title
-	if strings.TrimSpace(in.RootText) != "" {
-		if rootText, err = cleanText("根节点文本", in.RootText, mindmap.MaxTextLen, true); err != nil {
-			return nil, err
-		}
-	}
-	tree := mindmap.NewTree(rootText)
-	data, err := marshalTree(tree)
+	title, err := cleanText("导图标题", in.Title, 200, false)
 	if err != nil {
 		return nil, err
 	}
 	var m store.Map
+	var tree *mindmap.Tree
+	var projectName string
 	err = s.st.WithTx(ctx, func(c *store.Conn) error {
-		if _, err := mustGetProject(ctx, c, projectID); err != nil {
+		p, err := mustGetProject(ctx, c, projectID)
+		if err != nil {
+			return err
+		}
+		projectName = p.Name
+		rootText := effectiveTitle(title, p.Name)
+		if strings.TrimSpace(in.RootText) != "" {
+			if rootText, err = cleanText("根节点文本", in.RootText, mindmap.MaxTextLen, true); err != nil {
+				return err
+			}
+		}
+		tree = mindmap.NewTree(rootText)
+		data, err := marshalTree(tree)
+		if err != nil {
 			return err
 		}
 		major, err := c.NextMajor(ctx, projectID)
@@ -249,7 +269,7 @@ func (s *Service) CreateMap(ctx context.Context, projectID string, in CreateMapI
 	if err != nil {
 		return nil, err
 	}
-	dto := mapDTO(&m, &mapState{draft: tree, unpublished: true})
+	dto := mapDTO(&m, &mapState{draft: tree, unpublished: true}, projectName)
 	return &dto, nil
 }
 
@@ -260,13 +280,18 @@ func (s *Service) GetMap(ctx context.Context, id string) (*MapView, error) {
 	if err != nil {
 		return nil, err
 	}
+	p, err := mustGetProject(ctx, c, m.ProjectID)
+	if err != nil {
+		return nil, err
+	}
 	st, err := s.loadState(ctx, c, m)
 	if err != nil {
 		return nil, err
 	}
 	view := &MapView{
 		Map: MapDetail{
-			ID: m.ID, ProjectID: m.ProjectID, Major: m.Major, Title: m.Title,
+			ID: m.ID, ProjectID: m.ProjectID, Major: m.Major,
+			Title: effectiveTitle(m.Title, p.Name), OwnTitle: m.Title, ProjectName: p.Name,
 			Version: st.version(m.Major), DraftRev: m.DraftRev, DraftUpdatedAt: m.DraftUpdatedAt,
 			HasUnpublishedChanges: st.unpublished, OpenQuestions: st.open,
 			NextVersion: st.nextVersion(m.Major),
@@ -314,7 +339,7 @@ func (s *Service) SaveDraft(ctx context.Context, id string, in SaveDraftInput) (
 	}
 	var title *string
 	if in.Title != nil {
-		t, err := cleanText("导图标题", *in.Title, 200, true)
+		t, err := cleanText("导图标题", *in.Title, 200, false)
 		if err != nil {
 			return nil, err
 		}
@@ -428,6 +453,10 @@ func (s *Service) PreviewChangelog(ctx context.Context, id string) (*Preview, er
 	if err != nil {
 		return nil, err
 	}
+	p, err := mustGetProject(ctx, c, m.ProjectID)
+	if err != nil {
+		return nil, err
+	}
 	st, err := s.loadState(ctx, c, m)
 	if err != nil {
 		return nil, err
@@ -439,7 +468,7 @@ func (s *Service) PreviewChangelog(ctx context.Context, id string) (*Preview, er
 		from = VersionString(m.Major, st.latest.Minor)
 	}
 	md := mindmap.RenderChangelog(mindmap.ChangelogMeta{
-		Title: m.Title, FromVersion: from, ToVersion: next,
+		Title: effectiveTitle(m.Title, p.Name), FromVersion: from, ToVersion: next,
 		PublishedBy: "user", PublishedAt: s.now(),
 	}, diff, st.draft)
 	return &Preview{
@@ -460,6 +489,10 @@ func (s *Service) Publish(ctx context.Context, id, note, by string) (*PublishRes
 	var out PublishResult
 	err = s.st.WithTx(ctx, func(c *store.Conn) error {
 		m, err := mustGetMap(ctx, c, id)
+		if err != nil {
+			return err
+		}
+		p, err := mustGetProject(ctx, c, m.ProjectID)
 		if err != nil {
 			return err
 		}
@@ -488,7 +521,7 @@ func (s *Service) Publish(ctx context.Context, id, note, by string) (*PublishRes
 		now := s.now()
 		to := VersionString(m.Major, minor)
 		md := mindmap.RenderChangelog(mindmap.ChangelogMeta{
-			Title: m.Title, FromVersion: from, ToVersion: to,
+			Title: effectiveTitle(m.Title, p.Name), FromVersion: from, ToVersion: to,
 			PublishedBy: by, PublishedAt: now, Note: note,
 		}, diff, st.draft)
 		rev := store.Revision{
@@ -598,6 +631,10 @@ func (s *Service) Diff(ctx context.Context, id string, from int, to string) (*Di
 	if err != nil {
 		return nil, err
 	}
+	p, err := mustGetProject(ctx, c, m.ProjectID)
+	if err != nil {
+		return nil, err
+	}
 	fromRev, err := s.getRevision(ctx, c, m, from)
 	if err != nil {
 		return nil, err
@@ -608,7 +645,7 @@ func (s *Service) Diff(ctx context.Context, id string, from int, to string) (*Di
 	}
 	var newTree *mindmap.Tree
 	meta := mindmap.ChangelogMeta{
-		Title: m.Title, FromVersion: VersionString(m.Major, from),
+		Title: effectiveTitle(m.Title, p.Name), FromVersion: VersionString(m.Major, from),
 	}
 	if strings.EqualFold(strings.TrimSpace(to), "draft") {
 		if newTree, err = parseTree(m.DraftJSON); err != nil {
@@ -652,8 +689,8 @@ func (s *Service) Diff(ctx context.Context, id string, from int, to string) (*Di
 
 // mapChanges collects the revisions of one map. since, when given, selects
 // every revision after that version; otherwise only the latest one is returned.
-func mapChanges(m *store.Map, latest *store.Revision, revs []store.Revision, since *Version) MapChanges {
-	out := MapChanges{MapID: m.ID, Title: m.Title, Revisions: make([]RevisionDTO, 0, len(revs))}
+func mapChanges(m *store.Map, latest *store.Revision, revs []store.Revision, since *Version, title string) MapChanges {
+	out := MapChanges{MapID: m.ID, Title: title, Revisions: make([]RevisionDTO, 0, len(revs))}
 	if latest != nil {
 		v := VersionString(m.Major, latest.Minor)
 		out.LatestVersion = &v
@@ -684,6 +721,10 @@ func (s *Service) GetChanges(ctx context.Context, id string, since *Version) (*M
 	if err != nil {
 		return nil, err
 	}
+	p, err := mustGetProject(ctx, c, m.ProjectID)
+	if err != nil {
+		return nil, err
+	}
 	latest, err := c.LatestRevision(ctx, id)
 	if err != nil {
 		return nil, err
@@ -692,7 +733,7 @@ func (s *Service) GetChanges(ctx context.Context, id string, since *Version) (*M
 	if err != nil {
 		return nil, err
 	}
-	out := mapChanges(m, latest, revs, since)
+	out := mapChanges(m, latest, revs, since, effectiveTitle(m.Title, p.Name))
 	return &out, nil
 }
 
@@ -712,7 +753,8 @@ func (s *Service) changesRevisions(ctx context.Context, c *store.Conn, mapID str
 func (s *Service) AgentChanges(ctx context.Context, projectID, mapID string, since *Version) ([]MapChanges, error) {
 	out := []MapChanges{}
 	err := s.st.WithTx(ctx, func(c *store.Conn) error {
-		if _, err := mustGetProject(ctx, c, projectID); err != nil {
+		p, err := mustGetProject(ctx, c, projectID)
+		if err != nil {
 			return err
 		}
 		var maps []store.Map
@@ -745,7 +787,7 @@ func (s *Service) AgentChanges(ctx context.Context, projectID, mapID string, sin
 			if err != nil {
 				return err
 			}
-			out = append(out, mapChanges(m, latest, revs, since))
+			out = append(out, mapChanges(m, latest, revs, since, effectiveTitle(m.Title, p.Name)))
 			if len(revs) > 0 {
 				if err := c.AckRevisions(ctx, m.ID, revs[0].Minor-1, now); err != nil {
 					return err

@@ -75,6 +75,8 @@ export interface MapListItem {
   id: string;
   major: number;
   title: string;
+  /** 导图自己设置的标题；为空表示继承项目标题 */
+  own_title?: string;
   latest_version: string | null;
   latest_minor: number | null;
   latest_published_at?: string | null;
@@ -88,6 +90,8 @@ export interface ArtifactSummary {
   project_id?: string;
   kind: string;
   name: string;
+  /** 产物自己设置的标题；为空表示继承项目标题 */
+  own_name?: string;
   description?: string;
   created_at?: string | null;
   updated_at?: string | null;
@@ -107,6 +111,10 @@ export interface MapInfo {
   project_id: string;
   major: number;
   title: string;
+  /** 导图自己设置的标题；为空表示继承项目标题 */
+  own_title?: string;
+  /** 项目标题，导图未设置标题时继承它 */
+  project_name?: string;
   version: string | null;
   latest_minor: number | null;
   latest_published_at?: string | null;

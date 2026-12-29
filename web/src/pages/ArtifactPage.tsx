@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
 import {
   ChevronRight,
@@ -7,12 +7,14 @@ import {
   FileCode2,
   Loader2,
   Package,
+  Pencil,
   RefreshCw,
 } from 'lucide-react';
 import { apiFetch, getErrorMessage } from '../lib/api';
 import { artifactKindLabel, formatBytes, formatDateTime, publisherLabel } from '../lib/format';
 import type { ArtifactDetailResponse, RenderUrlResponse } from '../types';
 import { Badge, EmptyState, ErrorState, LoadingState } from '../components/ui/StateViews';
+import { Dialog } from '../components/ui/Dialog';
 import { toast } from '../store/toastStore';
 
 export function ArtifactPage() {
@@ -27,6 +29,12 @@ export function ArtifactPage() {
   const [urlLoading, setUrlLoading] = useState(false);
   const [urlError, setUrlError] = useState<string | null>(null);
   const [urlNonce, setUrlNonce] = useState(0);
+
+  const [editOpen, setEditOpen] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editDesc, setEditDesc] = useState('');
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editSaving, setEditSaving] = useState(false);
 
   const versions = useMemo(() => {
     const list = data?.versions ? [...data.versions] : [];
@@ -106,6 +114,33 @@ export function ArtifactPage() {
     ? `/api/artifacts/${encodeURIComponent(artifactId)}/versions/${selected.version}/download`
     : '#';
 
+  function openEdit() {
+    setEditName(artifact?.own_name ?? '');
+    setEditDesc(artifact?.description ?? '');
+    setEditError(null);
+    setEditOpen(true);
+  }
+
+  async function handleEdit(e?: FormEvent) {
+    e?.preventDefault();
+    if (editSaving) return;
+    setEditSaving(true);
+    setEditError(null);
+    try {
+      await apiFetch(`/api/artifacts/${encodeURIComponent(artifactId)}`, {
+        method: 'PATCH',
+        body: { name: editName.trim(), description: editDesc.trim() },
+      });
+      toast.success('已保存产物标题');
+      setEditOpen(false);
+      await loadArtifact();
+    } catch (err) {
+      setEditError(getErrorMessage(err, '保存产物标题失败'));
+    } finally {
+      setEditSaving(false);
+    }
+  }
+
   return (
     <div className="flex h-[calc(100dvh-3.5rem)] min-h-[560px] flex-col">
       {/* 顶部信息栏 */}
@@ -133,7 +168,10 @@ export function ArtifactPage() {
                 <Package className="h-4 w-4" />
               </span>
               <div>
-                <h1 className="text-base font-bold text-slate-900">{artifact.name}</h1>
+                <div className="flex items-center gap-2">
+                  <h1 className="text-base font-bold text-slate-900">{artifact.name}</h1>
+                  {!artifact.own_name && <span className="text-[11px] text-slate-400">继承项目标题</span>}
+                </div>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                   <Badge tone="gray">{artifactKindLabel(artifact.kind)}</Badge>
                   {selected && <span>当前预览 v{selected.version}</span>}
@@ -144,6 +182,15 @@ export function ArtifactPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="artifact-edit-button"
+                onClick={openEdit}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                编辑标题
+              </button>
               <button
                 type="button"
                 onClick={() => setUrlNonce((n) => n + 1)}
@@ -294,6 +341,73 @@ export function ArtifactPage() {
           </div>
         </div>
       )}
+
+      <Dialog
+        open={editOpen}
+        onClose={() => {
+          if (!editSaving) setEditOpen(false);
+        }}
+        title="编辑产物标题"
+        subtitle="标题留空时继承项目标题"
+        size="sm"
+        closeOnBackdrop={!editSaving}
+        footer={
+          <>
+            <button
+              type="button"
+              data-testid="artifact-edit-cancel"
+              disabled={editSaving}
+              onClick={() => setEditOpen(false)}
+              className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              data-testid="artifact-edit-submit"
+              disabled={editSaving}
+              onClick={() => void handleEdit()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
+            >
+              {editSaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              保存
+            </button>
+          </>
+        }
+      >
+        <form onSubmit={handleEdit} className="space-y-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-700">产物标题</label>
+            <input
+              data-testid="artifact-name-input"
+              data-autofocus
+              value={editName}
+              onChange={(e) => {
+                setEditName(e.target.value);
+                if (editError) setEditError(null);
+              }}
+              placeholder="留空则继承项目标题"
+              className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+            />
+            <p className="mt-1 text-[11px] text-slate-400">当前显示：{artifact?.name}</p>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700">描述</label>
+            <textarea
+              data-testid="artifact-desc-input"
+              rows={3}
+              value={editDesc}
+              onChange={(e) => setEditDesc(e.target.value)}
+              className="mt-1.5 w-full resize-none rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+            />
+          </div>
+          {editError && (
+            <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              {editError}
+            </div>
+          )}
+        </form>
+      </Dialog>
     </div>
   );
 }

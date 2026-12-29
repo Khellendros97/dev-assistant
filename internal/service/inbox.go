@@ -62,7 +62,7 @@ func (s *Service) Inbox(ctx context.Context) (*Inbox, error) {
 			version := VersionString(m.Major, latest.Minor)
 			if latest.AckedAt == nil {
 				out.UnackedRevisions = append(out.UnackedRevisions, InboxRevision{
-					ProjectID: p.ID, ProjectName: p.Name, MapID: m.ID, MapTitle: m.Title,
+					ProjectID: p.ID, ProjectName: p.Name, MapID: m.ID, MapTitle: effectiveTitle(m.Title, p.Name),
 					Version: version, PublishedAt: latest.PublishedAt,
 					PublishedBy: latest.PublishedBy, Note: latest.Note,
 				})
@@ -73,7 +73,7 @@ func (s *Service) Inbox(ctx context.Context) (*Inbox, error) {
 			}
 			for _, q := range snapshot.OpenQuestions() {
 				out.OpenQuestions = append(out.OpenQuestions, InboxQuestion{
-					ProjectID: p.ID, ProjectName: p.Name, MapID: m.ID, MapTitle: m.Title,
+					ProjectID: p.ID, ProjectName: p.Name, MapID: m.ID, MapTitle: effectiveTitle(m.Title, p.Name),
 					MapVersion: version, NodeID: q.NodeID, Path: q.Path, Text: q.Text, Options: q.Options,
 				})
 			}

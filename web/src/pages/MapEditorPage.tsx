@@ -117,6 +117,8 @@ function MapEditorWorkspace() {
 
   // ---- store 订阅 ----
   const title = useMapStore((s) => s.title);
+  const projectTitle = useMapStore((s) => s.projectTitle);
+  const displayTitle = title.trim() || projectTitle;
   const root = useMapStore((s) => s.tree.root);
   const baseRev = useMapStore((s) => s.base_rev);
   const dirty = useMapStore((s) => s.dirty);
@@ -851,6 +853,9 @@ function MapEditorWorkspace() {
                 type="text"
                 value={title}
                 aria-label="导图标题"
+                data-testid="map-title-input"
+                placeholder={displayTitle}
+                title="留空则继承项目标题"
                 readOnly={Boolean(activeDiff)}
                 onChange={(e) => useMapStore.getState().setTitle(e.target.value)}
                 className="w-40 max-w-full truncate rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-sm font-semibold text-slate-900 hover:border-slate-200 focus:border-indigo-400 focus:bg-white focus:outline-none sm:w-64"
@@ -1302,7 +1307,7 @@ function MapEditorWorkspace() {
             setSearchParams(next, { replace: true });
           }
         }}
-        title={`版本记录${title ? ` · ${title}` : ''}`}
+        title={`版本记录${displayTitle ? ` · ${displayTitle}` : ''}`}
         subtitle="查看历史版本的变更记录，恢复版本快照，或在画布中按颜色对比差异"
         size="xl"
         testId="editor-versions-dialog"
@@ -1311,7 +1316,7 @@ function MapEditorWorkspace() {
           <VersionView
             mapId={mapId}
             projectId={projectId}
-            mapTitle={title}
+            mapTitle={displayTitle}
             initialMinor={selectedVersionMinor}
             onCompareInEditor={handleCompareInEditorFromVersions}
             onRestored={() => void handleRestored()}

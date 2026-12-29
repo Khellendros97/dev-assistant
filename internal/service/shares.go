@@ -247,7 +247,7 @@ func (s *Service) ShareOverview(ctx context.Context, token string) (*ShareView, 
 			return nil, err
 		}
 		item := ShareMapItem{
-			ID: m.ID, Major: m.Major, Title: m.Title, DraftRev: m.DraftRev,
+			ID: m.ID, Major: m.Major, Title: effectiveTitle(m.Title, p.Name), DraftRev: m.DraftRev,
 			QuestionCount: len(tree.Questions()), OpenQuestions: tree.OpenQuestionCount(),
 		}
 		if latest != nil {
@@ -270,9 +270,13 @@ func (s *Service) ShareMap(ctx context.Context, token, mapID string) (*ShareMapV
 	if err != nil {
 		return nil, err
 	}
+	p, err := mustGetProject(ctx, c, l.ProjectID)
+	if err != nil {
+		return nil, err
+	}
 	return &ShareMapView{
 		Map: ShareMapDetail{
-			ID: m.ID, ProjectID: m.ProjectID, Major: m.Major, Title: m.Title,
+			ID: m.ID, ProjectID: m.ProjectID, Major: m.Major, Title: effectiveTitle(m.Title, p.Name),
 			DraftRev: m.DraftRev, DraftUpdatedAt: m.DraftUpdatedAt,
 			OpenQuestions: tree.OpenQuestionCount(),
 		},

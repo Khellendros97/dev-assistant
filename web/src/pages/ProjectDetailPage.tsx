@@ -107,10 +107,6 @@ export function ProjectDetailPage() {
     e?.preventDefault();
     if (mapCreating) return;
     const title = mapTitle.trim();
-    if (!title) {
-      setMapFormError('请填写导图标题');
-      return;
-    }
     setMapCreating(true);
     setMapFormError(null);
     try {
@@ -320,9 +316,14 @@ export function ProjectDetailPage() {
                           className="group flex cursor-pointer flex-col rounded-xl border border-slate-200 bg-white p-5 transition-all hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow-md"
                         >
                           <div className="flex items-start justify-between gap-2">
-                            <h3 className="text-base font-semibold text-slate-900 group-hover:text-indigo-700">
-                              {m.title}
-                            </h3>
+                            <div className="min-w-0">
+                              <h3 className="text-base font-semibold text-slate-900 group-hover:text-indigo-700">
+                                {m.title}
+                              </h3>
+                              {!m.own_title && (
+                                <p className="mt-0.5 text-[11px] text-slate-400">继承项目标题</p>
+                              )}
+                            </div>
                             <ArrowRight className="h-4 w-4 shrink-0 text-slate-300 group-hover:text-indigo-500" />
                           </div>
 
@@ -508,7 +509,7 @@ export function ProjectDetailPage() {
         <form onSubmit={handleCreateMap} className="space-y-4">
           <div>
             <label className="block text-xs font-medium text-slate-700">
-              导图标题 <span className="text-red-500">*</span>
+              导图标题
             </label>
             <input
               data-testid="map-title-input"
@@ -519,7 +520,7 @@ export function ProjectDetailPage() {
                 if (!rootTouched) setRootText(e.target.value);
                 if (mapFormError) setMapFormError(null);
               }}
-              placeholder="例如：登录与权限需求梳理"
+              placeholder={`留空则继承项目标题「${data?.project.name ?? ''}」`}
               className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
             />
           </div>
@@ -533,7 +534,7 @@ export function ProjectDetailPage() {
                 setRootText(e.target.value);
               }}
               rows={2}
-              placeholder="默认与导图标题一致"
+              placeholder="默认与导图标题一致；标题留空时用项目名称"
               className="mt-1.5 w-full resize-none rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
             />
           </div>
