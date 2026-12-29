@@ -295,3 +295,69 @@ export type SaveState = 'saved' | 'saving' | 'error' | 'conflict';
 export type DiffStatus = 'added' | 'modified' | 'removed' | 'answered';
 
 export type PublishBy = 'agent' | 'user' | string;
+
+// ---- collaboration links ---------------------------------------------------
+
+/** A collaboration link as listed for the project owner; never holds the secret. */
+export interface ShareLink {
+  id: string;
+  project_id: string;
+  prefix: string;
+  note: string;
+  created_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+  active: boolean;
+}
+
+export interface ShareMapItem {
+  id: string;
+  major: number;
+  title: string;
+  latest_version: string | null;
+  draft_rev: number;
+  question_count: number;
+  open_questions: number;
+}
+
+export interface ShareOverview {
+  project: { id: string; name: string; description: string };
+  maps: ShareMapItem[];
+  expires_at: string;
+}
+
+export interface ShareQuestion {
+  node_id: string;
+  path: string[];
+  text: string;
+  note?: string;
+  options: string[];
+  answer?: string;
+  answered: boolean;
+}
+
+export interface ShareMapDetail {
+  id: string;
+  project_id: string;
+  major: number;
+  title: string;
+  draft_rev: number;
+  draft_updated_at: string;
+  open_questions: number;
+}
+
+export interface ShareMapView {
+  map: ShareMapDetail;
+  draft: TreeData;
+  questions: ShareQuestion[];
+}
+
+export interface ShareCreateResponse {
+  share: ShareLink;
+  path: string;
+  url: string;
+}
+
+export interface ShareSubmitResponse {
+  meta: MapMeta;
+}

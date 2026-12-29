@@ -10,6 +10,7 @@ import { MapEditorPage } from './pages/MapEditorPage';
 import { ArtifactPage } from './pages/ArtifactPage';
 import { McpSettingsPage } from './pages/McpSettingsPage';
 import { PasswordSettingsPage } from './pages/PasswordSettingsPage';
+import { SharePage } from './pages/SharePage';
 import { useAuthStore } from './store/authStore';
 
 export function App() {
@@ -32,6 +33,8 @@ export function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        {/* Collaboration links carry their own token; no session is required. */}
+        <Route path="/s/:token" element={<SharePage />} />
         <Route element={<ProtectedLayout />}>
           <Route path="/" element={<ProjectsPage />} />
           <Route path="/inbox" element={<InboxPage />} />

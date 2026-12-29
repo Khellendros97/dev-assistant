@@ -4,8 +4,8 @@
 
 ## 通用约定
 
-- 除 `POST /api/auth/login` 与 `GET /api/health` 外，所有接口都要求会话 Cookie（`da_session`，HttpOnly）。未登录返回 `401 {"error":"未登录"}`。
-- 错误响应统一为 `{"error": "中文可读信息"}`，状态码含义：400 参数错误、401 未登录（`POST /api/auth/password` 的"当前口令错误"也是 401，此时会话仍然有效，不应跳转登录页）、403 跨站请求被拒绝 / 签名无效或过期 / 来源或扩展名不允许、404 不存在、405 方法不允许、409 版本冲突、429 限速、500 内部错误。
+- 除 `POST /api/auth/login`、`GET /api/health` 与「分享协作链接」一节列出的公开协作接口（`/api/share/{token}` 及其子路径）外，所有接口都要求会话 Cookie（`da_session`，HttpOnly）。未登录返回 `401 {"error":"未登录"}`。
+- 错误响应统一为 `{"error": "中文可读信息"}`，状态码含义：400 参数错误、401 未登录（`POST /api/auth/password` 的"当前口令错误"也是 401，此时会话仍然有效，不应跳转登录页）、403 跨站请求被拒绝 / 签名无效或过期 / 来源或扩展名不允许、404 不存在、405 方法不允许、409 版本冲突、410 分享链接已过期或已吊销、429 限速、500 内部错误。
 - 时间字段均为 RFC 3339 字符串（例：`2026-12-28T11:30:00+08:00`），无值时为 `null`。
 - 删除成功返回 `204`，无响应体。
 
@@ -196,6 +196,56 @@
 `DELETE /api/collections/{id}` → `204`，其中的项目变为未分组。
 
 `project_count` 是该项目集下的项目数量。项目集不存在时返回 `404`。
+
+## 分享协作链接
+
+项目所有者可以为某个项目生成协作链接，发给不需要登录的协作者。持有链接的人只能看到这个项目导图中的问题并填写回答：不能修改导图结构、不能发布版本、不能查看产物，也不能访问其它项目。链接固定 7 天后失效，可随时吊销；**链接本身即凭证**，请按需分发。
+
+令牌形如 `sl_` + 43 位随机串。服务端只保存它的 SHA-256 哈希与前 11 位前缀，明文只在创建时返回一次；每个项目最多同时保留 10 个有效链接。
+
+管理接口（需要会话 Cookie）：
+
+| 方法 | 路径 | 请求体 | 响应 |
+|---|---|---|---|
+| GET | `/api/projects/{id}/shares` | — | `200 {"shares": [分享链接对象]}`，按创建时间倒序 |
+| POST | `/api/projects/{id}/shares` | `{"note":"发给客户确认"}`（可省略或为空串，最多 200 字符） | `201 {"share": {…}, "path": "/s/sl_…", "url": "http://host/s/sl_…"}` |
+| DELETE | `/api/shares/{id}` | — | `204`；链接已吊销返回 `400`；不存在返回 `404` |
+
+分享链接对象：
+
+```json
+{
+  "id": "shr_1a2b3c4d5e6f", "project_id": "prj_1a2b3c4d5e6f",
+  "prefix": "sl_9JRLq8X2eeS", "note": "发给客户确认",
+  "created_at": "…", "expires_at": "…", "revoked_at": null,
+  "active": true
+}
+```
+
+`active` 表示链接当前是否可用（未吊销且未过期）。对象中不含明文令牌。项目不存在时返回 `404`；有效链接已达 10 个时 `POST` 返回 `400`。
+
+协作接口（公开，无需会话 Cookie；同源校验与 `Cache-Control: no-store` 仍然生效）：
+
+| 方法 | 路径 | 请求体 | 响应 |
+|---|---|---|---|
+| GET | `/api/share/{token}` | — | `200 {"project": {"id","name","description"}, "maps": [{"id","major","title","latest_version","draft_rev","question_count","open_questions"}], "expires_at": "…"}` |
+| GET | `/api/share/{token}/maps/{mapID}` | — | `200 {"map": {"id","project_id","major","title","draft_rev","draft_updated_at","open_questions"}, "draft": {"root": {节点}}, "questions": [问题摘要]}` |
+| PUT | `/api/share/{token}/maps/{mapID}/answers` | `{"base_rev": 12, "answers": [{"node_id": "n_…", "answer": "…"}]}` | `200 {"meta": {"draft_rev", "latest_minor", "latest_published_at", "open_questions", "has_unpublished_changes"}}` |
+
+问题摘要：`{"node_id", "path", "text", "note", "options", "answer", "answered"}`；`path` 是祖先节点文本数组（含义同「变更项」）。
+
+提交回答的规则：
+
+- `answers` 不能为空，一次最多 200 条；同一 `node_id` 不能重复。
+- `answer` 去首尾空白后不能为空（协作者不能清空已有回答），长度不超过 20000 字符。
+- `node_id` 必须是该导图中的 `question` 节点，否则返回 `400`；节点不存在返回 `404`。
+- `base_rev` 必须等于当前草稿修订号，否则返回 `409 {"error": "导图已被其他方修改", "draft_rev": <当前修订号>}`，草稿不变。
+- 提交成功只写入回答并让 `draft_rev` +1，导图结构不变；同一问题可以覆盖已有回答。
+- `{mapID}` 不属于链接对应的项目时返回 `404`（不透露该导图存在）。
+
+错误码：`404` 令牌不存在或长度不合法、导图或节点不存在；`410` 链接已过期或已吊销；`400` 参数错误；`409` 草稿冲突。
+
+协作页面：前端路由 `/s/{token}`，无需登录即可打开。
 
 ## 导图
 

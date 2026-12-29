@@ -474,6 +474,7 @@ type Question struct {
 	NodeID   string   `json:"node_id"`
 	Path     []string `json:"path"`
 	Text     string   `json:"text"`
+	Note     string   `json:"note,omitempty"`
 	Options  []string `json:"options"`
 	Answer   string   `json:"answer,omitempty"`
 	Answered bool     `json:"answered"`
@@ -494,6 +495,7 @@ func (t *Tree) Questions() []Question {
 			NodeID:   n.ID,
 			Path:     append([]string{}, path...),
 			Text:     n.Text,
+			Note:     n.Note,
 			Options:  opts,
 			Answer:   n.Answer,
 			Answered: n.Answer != "",

@@ -134,10 +134,21 @@ CREATE TABLE IF NOT EXISTS sessions (
   created_at TEXT NOT NULL,
   expires_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS share_links (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  token_prefix TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  revoked_at TEXT
+);
 CREATE INDEX IF NOT EXISTS idx_maps_project ON maps(project_id);
 CREATE INDEX IF NOT EXISTS idx_revisions_map ON map_revisions(map_id, minor);
 CREATE INDEX IF NOT EXISTS idx_artifacts_project ON artifacts(project_id);
 CREATE INDEX IF NOT EXISTS idx_versions_artifact ON artifact_versions(artifact_id, version);
+CREATE INDEX IF NOT EXISTS idx_share_links_project ON share_links(project_id, created_at);
 `
 
 // collectionIndex is created after the projects.collection_id migration,

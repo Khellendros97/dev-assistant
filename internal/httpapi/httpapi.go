@@ -79,6 +79,9 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/projects/{id}/maps", s.handle(s.listMaps))
 	m.HandleFunc("POST /api/projects/{id}/maps", s.handle(s.createMap))
 	m.HandleFunc("GET /api/projects/{id}/artifacts", s.handle(s.listArtifacts))
+	m.HandleFunc("GET /api/projects/{id}/shares", s.handle(s.listShares))
+	m.HandleFunc("POST /api/projects/{id}/shares", s.handle(s.createShare))
+	m.HandleFunc("DELETE /api/shares/{id}", s.handle(s.revokeShare))
 
 	m.HandleFunc("GET /api/collections", s.handle(s.listCollections))
 	m.HandleFunc("POST /api/collections", s.handle(s.createCollection))
@@ -101,6 +104,12 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/artifacts/{id}/versions/{n}/download", s.handle(s.downloadArtifact))
 
 	m.HandleFunc("GET /api/inbox", s.handle(s.inbox))
+
+	// Collaboration links carry their own token and need no session.
+	m.HandleFunc("GET /api/share/{token}", s.handle(s.shareOverview))
+	m.HandleFunc("GET /api/share/{token}/maps/{mapID}", s.handle(s.shareMap))
+	m.HandleFunc("PUT /api/share/{token}/maps/{mapID}/answers", s.handle(s.shareAnswers))
+
 	m.HandleFunc("/api/", s.handle(s.apiNotFound))
 	m.HandleFunc("/", s.serveWeb)
 }
@@ -121,7 +130,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "跨站请求被拒绝"})
 			return
 		}
-		if !s.svc.Authenticate(r.Context(), sessionToken(r)) {
+		// A collaboration link authorizes itself with the token in its path.
+		if !strings.HasPrefix(p, "/api/share/") && !s.svc.Authenticate(r.Context(), sessionToken(r)) {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "未登录"})
 			return
 		}

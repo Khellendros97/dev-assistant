@@ -13,6 +13,7 @@ import {
   Package,
   Pencil,
   Plus,
+  Share2,
   Trash2,
 } from 'lucide-react';
 import { apiFetch, getErrorMessage } from '../lib/api';
@@ -22,6 +23,7 @@ import { Badge, EmptyState, ErrorState, LoadingState } from '../components/ui/St
 import { Dialog } from '../components/ui/Dialog';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { VersionView } from '../components/VersionView';
+import { ShareDialog } from '../components/ShareDialog';
 import { toast } from '../store/toastStore';
 
 type TabKey = 'maps' | 'versions' | 'artifacts';
@@ -60,6 +62,9 @@ export function ProjectDetailPage() {
   const [editError, setEditError] = useState<string | null>(null);
   const [editSaving, setEditSaving] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+
+  // 分享协作
+  const [shareOpen, setShareOpen] = useState(false);
 
   const load = useCallback(async () => {
     if (!projectId) return;
@@ -192,6 +197,15 @@ export function ProjectDetailPage() {
               <p className="mt-2 text-xs text-slate-400">最近更新：{formatDateTime(data.project.updated_at)}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="share-open-button"
+                onClick={() => setShareOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50"
+              >
+                <Share2 className="h-3.5 w-3.5" />
+                分享协作
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -595,6 +609,13 @@ export function ProjectDetailPage() {
         confirmText="确认删除"
         onConfirm={handleDeleteProject}
         onClose={() => setDeleteOpen(false)}
+      />
+
+      <ShareDialog
+        open={shareOpen}
+        projectId={projectId}
+        projectName={data?.project.name}
+        onClose={() => setShareOpen(false)}
       />
     </div>
   );

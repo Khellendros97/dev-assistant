@@ -1521,6 +1521,112 @@ try {
   });
 
   // 17. 退出登录 + 未登录访问受保护路由重定向
+  // 17. 分享协作链接：一次性明文、免登录只读问题并提交回答、协作者无法访问管理接口、吊销后 410
+  await step('分享协作链接：生成链接（一次性明文）、免登录只读问题并提交回答、协作者无法访问管理接口、吊销后 410', async () => {
+    const shareNote = `e2e 协作者-${runId}`;
+    await page.goto(`${BASE}/p/${projectId}`, { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('share-open-button').waitFor({ state: 'visible', timeout: 10000 });
+    await page.getByTestId('share-open-button').click();
+    await page.getByTestId('share-dialog').waitFor({ state: 'visible' });
+    await page.getByTestId('share-note-input').fill(shareNote);
+    await page.getByTestId('share-create-button').click();
+    const urlInput = page.getByTestId('share-url-input');
+    await urlInput.waitFor({ state: 'visible', timeout: 8000 });
+    const shareUrl = (await urlInput.inputValue()).trim();
+    assert.ok(shareUrl.includes('/s/sl_'), `协作链接应包含 /s/sl_ 前缀，实际 ${shareUrl}`);
+    const secret = shareUrl.split('/s/')[1];
+    await shot('16-share-dialog');
+
+    // 列表接口只给前缀，不含明文；有效期为 7 天
+    const list = await api(context, 'GET', `/api/projects/${projectId}/shares`);
+    assert.equal(list.status, 200, `GET /api/projects/{id}/shares 应 200，实际 ${list.status}`);
+    const share = (list.data.shares || []).find((s) => s.note === shareNote);
+    assert.ok(share, '新建的分享链接应出现在列表接口中');
+    const ttlDays = (new Date(share.expires_at).getTime() - new Date(share.created_at).getTime()) / 86400000;
+    assert.ok(Math.abs(ttlDays - 7) < 0.05, `协作链接有效期应为 7 天，实际 ${ttlDays}`);
+    assert.ok(share.active && !share.revoked_at, '新建的分享链接应为有效状态');
+    assert.ok(share.prefix && secret.startsWith(share.prefix), '列表中的前缀应是明文开头');
+    assert.ok(!JSON.stringify(list.data).includes(secret), '列表接口不应包含明文令牌');
+
+    const row = page.getByTestId('share-link-row').filter({ hasText: shareNote }).first();
+    await row.waitFor({ state: 'visible' });
+    assert.ok((await row.innerText()).includes('有效'), '有效链接应显示“有效”徽标');
+
+    // 协作者：全新浏览器上下文，没有会话 Cookie
+    const guestCtx = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      locale: 'zh-CN',
+      extraHTTPHeaders: { 'X-Forwarded-For': `198.51.100.${(Date.now() % 200) + 1}` },
+    });
+    try {
+      const guest = await guestCtx.newPage();
+      await guest.goto(shareUrl, { waitUntil: 'domcontentloaded' });
+      await guest.getByTestId('share-page').waitFor({ state: 'visible', timeout: 10000 });
+      assert.equal((await guest.getByTestId('share-project-name').innerText()).trim(), projectName);
+      await guest.getByTestId('share-expires').waitFor({ state: 'visible' });
+      assert.equal(await guest.getByTestId('map-canvas').count(), 0, '协作页不应出现编辑器画布');
+
+      // 没有会话：管理接口一律 401
+      const anonProjects = await guestCtx.request.get(`${BASE}/api/projects`);
+      assert.equal(anonProjects.status(), 401, `协作者访问 /api/projects 应 401，实际 ${anonProjects.status()}`);
+      const anonMap = await guestCtx.request.get(`${BASE}/api/maps/${mapId}`);
+      assert.equal(anonMap.status(), 401, `协作者访问 /api/maps/{id} 应 401，实际 ${anonMap.status()}`);
+
+      const before = await api(context, 'GET', `/api/maps/${mapId}`);
+      assert.equal(before.status, 200);
+      const baseRev = before.data.map.draft_rev;
+      assert.ok((await guest.getByTestId('share-question').count()) >= 1, '协作页应至少显示一个问题');
+
+      const nodeId = await guest.getByTestId('share-question').first().getAttribute('data-node-id');
+      const answerText = `协作回答-${runId}`;
+      await guest.locator(`[data-testid="share-answer-input"][data-node-id="${nodeId}"]`).fill(answerText);
+      await guest.getByTestId('share-submit-button').click();
+      await guest.waitForFunction(
+        (id) => {
+          const card = document.querySelector(`[data-testid="share-question"][data-node-id="${id}"]`);
+          return !!card && card.innerText.includes('已有回答');
+        },
+        nodeId,
+        { timeout: 10000 },
+      );
+      assert.equal(await guest.getByTestId('share-submit-button').isDisabled(), true, '提交后没有待提交内容');
+      const guestShot = path.join(SHOT_DIR, '16b-share-page.png');
+      await guest.screenshot({ path: guestShot });
+      screenshotPaths.push(guestShot);
+
+      // 所有者侧：回答写进草稿，draft_rev +1，结构不变
+      const after = await api(context, 'GET', `/api/maps/${mapId}`);
+      assert.equal(after.status, 200);
+      assert.equal(after.data.map.draft_rev, baseRev + 1, '协作提交应让 draft_rev +1');
+      assert.equal(findNodeById(after.data.draft.root, nodeId)?.answer, answerText, '草稿应包含协作者提交的回答');
+      assert.equal(countNodes(after.data.draft.root), countNodes(before.data.draft.root), '协作提交不应改变导图结构');
+
+      // 所有者吊销后，协作接口 410、协作页显示失效
+      await row.getByTestId('share-revoke-button').click();
+      await page.getByTestId('share-revoke-confirm').waitFor({ state: 'visible' });
+      await page.getByTestId('share-revoke-confirm').click();
+      await page.waitForFunction(
+        (name) => {
+          const rows = Array.from(document.querySelectorAll('[data-testid="share-link-row"]'));
+          const target = rows.find((r) => r.innerText.includes(name));
+          return target ? target.innerText.includes('已吊销') : false;
+        },
+        shareNote,
+        { timeout: 8000 },
+      );
+      const gone = await guestCtx.request.get(`${BASE}/api/share/${secret}`);
+      assert.equal(gone.status(), 410, `吊销后协作接口应 410，实际 ${gone.status()}`);
+      await guest.reload({ waitUntil: 'domcontentloaded' });
+      await guest.getByTestId('share-error').waitFor({ state: 'visible', timeout: 10000 });
+    } finally {
+      await guestCtx.close();
+    }
+    // 关闭分享对话框，避免遮住后续步骤要点击的导航
+    await page.keyboard.press('Escape');
+    await page.getByTestId('share-dialog').waitFor({ state: 'hidden', timeout: 8000 });
+  });
+
+  // 18. 退出登录 + 未登录访问受保护路由重定向
   await step('退出登录 nav-logout 后回到 /login，访问受保护页面重定向到登录页', async () => {
     await page.getByTestId('nav-logout').first().click();
     await page.waitForURL((u) => u.pathname === '/login', { timeout: 8000 });
