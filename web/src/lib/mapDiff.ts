@@ -118,8 +118,11 @@ export async function fetchActiveDiffView(params: {
   draftTree?: TreeData;
   fromLabel?: string;
   toLabel?: string;
+  /** 自定义导图接口前缀（如分享链接下的 /api/share/{token}/maps/{id}），默认走登录态 /api/maps/{id} */
+  basePath?: string;
 }): Promise<ActiveDiffView> {
   const { mapId, from, to, draftTree } = params;
+  const apiBase = params.basePath || `/api/maps/${encodeURIComponent(mapId)}`;
 
   if (from === null || from < 0) {
     let targetTree: TreeData | undefined;
@@ -127,12 +130,12 @@ export async function fetchActiveDiffView(params: {
       if (draftTree) {
         targetTree = { root: structuredClone(draftTree.root) };
       } else {
-        const full = await apiFetch<{ draft: TreeData }>(`/api/maps/${encodeURIComponent(mapId)}`);
+        const full = await apiFetch<{ draft: TreeData }>(apiBase);
         targetTree = { root: structuredClone(full.draft.root) };
       }
     } else {
       const res = await apiFetch<RevisionDetailResponse>(
-        `/api/maps/${encodeURIComponent(mapId)}/revisions/${to}`,
+        `${apiBase}/revisions/${to}`,
       );
       const snap = extractSnapshot(res);
       if (snap) {
@@ -155,7 +158,7 @@ export async function fetchActiveDiffView(params: {
   }
 
   const diff = await apiFetch<DiffResponse>(
-    `/api/maps/${encodeURIComponent(mapId)}/diff?from=${from}&to=${encodeURIComponent(String(to))}`,
+    `${apiBase}/diff?from=${from}&to=${encodeURIComponent(String(to))}`,
   );
 
   let baseTree: TreeData;
@@ -163,12 +166,12 @@ export async function fetchActiveDiffView(params: {
     if (draftTree) {
       baseTree = { root: structuredClone(draftTree.root) };
     } else {
-      const full = await apiFetch<{ draft: TreeData }>(`/api/maps/${encodeURIComponent(mapId)}`);
+      const full = await apiFetch<{ draft: TreeData }>(apiBase);
       baseTree = { root: structuredClone(full.draft.root) };
     }
   } else {
     const res = await apiFetch<RevisionDetailResponse>(
-      `/api/maps/${encodeURIComponent(mapId)}/revisions/${to}`,
+      `${apiBase}/revisions/${to}`,
     );
     const snapshot = extractSnapshot(res);
     if (snapshot) {

@@ -136,7 +136,8 @@ func Handler(svc *service.Service, version string) http.Handler {
 			rpcError(w, http.StatusUnauthorized, "缺少访问令牌：请在 Authorization 请求头中携带 Bearer 令牌")
 			return
 		}
-		if _, err := svc.VerifyMCPToken(r.Context(), token); err != nil {
+		granted, err := svc.VerifyMCPAccess(r.Context(), token)
+		if err != nil {
 			if apperr.Status(err) >= http.StatusInternalServerError {
 				rpcError(w, http.StatusInternalServerError, "服务器内部错误")
 				return
@@ -147,6 +148,9 @@ func Handler(svc *service.Service, version string) http.Handler {
 		// Tool handlers hand links to the user; they must use the address the
 		// agent reached us on, not the server's own loopback default.
 		ctx := context.WithValue(r.Context(), baseKey{}, svc.BaseURL(r))
+		// A token minted through a collaboration link may only reach what that
+		// link covers; the tools check this on every call.
+		ctx = withAccess(ctx, granted)
 		streamable.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

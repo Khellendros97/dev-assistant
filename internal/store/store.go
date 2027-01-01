@@ -56,13 +56,7 @@ CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS collections (
-  id TEXT PRIMARY KEY,
-  name TEXT NOT NULL UNIQUE,
-  description TEXT NOT NULL DEFAULT '',
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-);
+` + collectionsTable + `;
 CREATE TABLE IF NOT EXISTS projects (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -134,13 +128,15 @@ CREATE TABLE IF NOT EXISTS sessions (
   created_at TEXT NOT NULL,
   expires_at TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS share_links (
+` + shareLinksTable + `;
+CREATE TABLE IF NOT EXISTS share_mcp_tokens (
   id TEXT PRIMARY KEY,
-  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  share_id TEXT NOT NULL REFERENCES share_links(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
   token_hash TEXT NOT NULL UNIQUE,
   token_prefix TEXT NOT NULL,
-  note TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
+  last_used_at TEXT,
   expires_at TEXT NOT NULL,
   revoked_at TEXT
 );
@@ -149,7 +145,37 @@ CREATE INDEX IF NOT EXISTS idx_revisions_map ON map_revisions(map_id, minor);
 CREATE INDEX IF NOT EXISTS idx_artifacts_project ON artifacts(project_id);
 CREATE INDEX IF NOT EXISTS idx_versions_artifact ON artifact_versions(artifact_id, version);
 CREATE INDEX IF NOT EXISTS idx_share_links_project ON share_links(project_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_share_links_collection ON share_links(collection_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_share_tokens_share ON share_mcp_tokens(share_id);
 `
+
+// shareLinksDDL is the current shape of share_links: a link covers one project
+// or a whole collection, and grants one collaboration mode.
+const shareLinksDDL = `(
+  id TEXT PRIMARY KEY,
+  scope TEXT NOT NULL DEFAULT 'project',
+  project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+  collection_id TEXT REFERENCES collections(id) ON DELETE CASCADE,
+  mode TEXT NOT NULL DEFAULT 'qa',
+  token_hash TEXT NOT NULL UNIQUE,
+  token_prefix TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  revoked_at TEXT
+)`
+
+const shareLinksTable = `CREATE TABLE IF NOT EXISTS share_links ` + shareLinksDDL
+
+// collectionsTable is also created by the share_links migration, which runs
+// before the schema and needs the table the new links refer to.
+const collectionsTable = `CREATE TABLE IF NOT EXISTS collections (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  description TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+)`
 
 // collectionIndex is created after the projects.collection_id migration,
 // because an older database does not have the column yet.
@@ -165,6 +191,11 @@ func Open(path string) (*Store, error) {
 	// A single connection keeps writers serialized and avoids lock contention.
 	db.SetMaxOpenConns(1)
 	db.SetConnMaxLifetime(0)
+	// Databases created before collaboration modes lack share_links.scope.
+	if err := migrateShareLinks(db); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("升级协作链接结构失败：%w", err)
+	}
 	if _, err := db.Exec(schema); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("初始化数据库结构失败：%w", err)
@@ -184,11 +215,26 @@ func Open(path string) (*Store, error) {
 // ensureColumn adds a column to a table when an older database predates it.
 // table and column are compile-time constants, never user input.
 func ensureColumn(db *sql.DB, table, column, definition string) error {
-	rows, err := db.Query(`PRAGMA table_info(` + table + `)`)
+	cols, err := tableColumns(db, table)
 	if err != nil {
 		return err
 	}
-	found := false
+	if cols[column] {
+		return nil
+	}
+	_, err = db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + column + ` ` + definition)
+	return err
+}
+
+// tableColumns returns the column names of a table, or an empty map when the
+// table does not exist yet.
+func tableColumns(db *sql.DB, table string) (map[string]bool, error) {
+	rows, err := db.Query(`PRAGMA table_info(` + table + `)`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	cols := map[string]bool{}
 	for rows.Next() {
 		var (
 			cid         int
@@ -197,25 +243,51 @@ func ensureColumn(db *sql.DB, table, column, definition string) error {
 			defaultVal  sql.NullString
 		)
 		if err := rows.Scan(&cid, &name, &ctype, &notNull, &defaultVal, &pk); err != nil {
-			_ = rows.Close()
-			return err
+			return nil, err
 		}
-		if name == column {
-			found = true
-		}
+		cols[name] = true
 	}
 	if err := rows.Err(); err != nil {
-		_ = rows.Close()
+		return nil, err
+	}
+	return cols, nil
+}
+
+// migrateShareLinks rebuilds share_links for databases created before links
+// had a scope, a mode and an optional project. The table cannot be altered in
+// place, because project_id has to become nullable. Existing links keep
+// working as question-only project links.
+func migrateShareLinks(db *sql.DB) error {
+	cols, err := tableColumns(db, "share_links")
+	if err != nil {
 		return err
 	}
-	if err := rows.Close(); err != nil {
-		return err
-	}
-	if found {
+	if len(cols) == 0 || cols["scope"] {
 		return nil
 	}
-	_, err = db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + column + ` ` + definition)
-	return err
+	// The new shape refers to collections, which an older database does not
+	// have yet.
+	if _, err := db.Exec(collectionsTable); err != nil {
+		return err
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	stmts := []string{
+		`CREATE TABLE share_links_migrated ` + shareLinksDDL,
+		`INSERT INTO share_links_migrated (id, scope, project_id, collection_id, mode, token_hash, token_prefix, note, created_at, expires_at, revoked_at)
+		 SELECT id, 'project', project_id, NULL, 'qa', token_hash, token_prefix, note, created_at, expires_at, revoked_at FROM share_links`,
+		`DROP TABLE share_links`,
+		`ALTER TABLE share_links_migrated RENAME TO share_links`,
+	}
+	for _, stmt := range stmts {
+		if _, err := tx.Exec(stmt); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // NewID returns a prefixed random identifier such as prj_1a2b3c4d5e6f.

@@ -306,10 +306,16 @@ export type PublishBy = 'agent' | 'user' | string;
 
 // ---- collaboration links ---------------------------------------------------
 
-/** A collaboration link as listed for the project owner; never holds the secret. */
+export type ShareScope = 'project' | 'collection';
+export type ShareMode = 'qa' | 'readonly' | 'readwrite';
+
+/** A collaboration link as listed for the owner; never holds the secret. */
 export interface ShareLink {
   id: string;
-  project_id: string;
+  scope?: ShareScope;
+  mode?: ShareMode;
+  project_id?: string;
+  collection_id?: string;
   prefix: string;
   note: string;
   created_at: string;
@@ -328,11 +334,39 @@ export interface ShareMapItem {
   open_questions: number;
 }
 
-export interface ShareOverview {
-  project: { id: string; name: string; description: string };
+export interface ShareProjectRef {
+  id: string;
+  name: string;
+  description: string;
+}
+
+export interface ShareCollectionRef {
+  id: string;
+  name: string;
+  description: string;
+}
+
+export interface ShareProjectView {
+  project: ShareProjectRef;
   maps: ShareMapItem[];
+  artifacts: ArtifactSummary[];
+}
+
+export interface ShareOverview {
+  scope?: ShareScope;
+  mode?: ShareMode;
+  can_write?: boolean;
+  can_get_mcp_token?: boolean;
+  collection?: ShareCollectionRef;
+  projects?: ShareProjectView[];
+  /** Populated for project-scoped links (single project). */
+  project?: ShareProjectRef;
+  maps?: ShareMapItem[];
   expires_at: string;
 }
+
+/** Alias matching the backend ShareView DTO name. */
+export type ShareView = ShareOverview;
 
 export interface ShareQuestion {
   node_id: string;
@@ -368,4 +402,27 @@ export interface ShareCreateResponse {
 
 export interface ShareSubmitResponse {
   meta: MapMeta;
+}
+
+/** MCP info exposed to a readwrite share link (snippets contain <令牌> placeholder). */
+export interface ShareMcpInfo {
+  server_name: string;
+  endpoint: string;
+  snippets: {
+    generic: string;
+    dsh: string;
+    curl: string;
+  };
+}
+
+export type ShareMcpToken = McpToken;
+
+export interface ShareMcpTokensResponse {
+  tokens: ShareMcpToken[];
+}
+
+export interface ShareMcpTokenCreateResponse {
+  token: ShareMcpToken;
+  secret: string;
+  endpoint: string;
 }

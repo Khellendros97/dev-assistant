@@ -8,6 +8,7 @@ import {
   FolderTree,
   HelpCircle,
   Inbox,
+  Link2,
   Loader2,
   Pencil,
   Plus,
@@ -24,6 +25,7 @@ import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { EmptyState, ErrorState, LoadingState } from '../components/ui/StateViews';
 import { ProjectCard } from '../components/ProjectCard';
 import { CollectionDialog, type CollectionInput } from '../components/CollectionDialog';
+import { CollectionShareDialog } from '../components/ShareDialog';
 import { MoveProjectDialog } from '../components/MoveProjectDialog';
 
 /** 侧栏筛选项：全部项目 / 未分组。 */
@@ -65,6 +67,7 @@ export function ProjectsPage() {
   }>({ open: false, mode: 'create', collection: null });
   const [deleteTarget, setDeleteTarget] = useState<Collection | null>(null);
   const [moveProject, setMoveProject] = useState<Project | null>(null);
+  const [shareCollection, setShareCollection] = useState<Collection | null>(null);
 
   const loadData = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -416,6 +419,15 @@ export function ProjectsPage() {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
+                  data-testid="collection-share-open-button"
+                  onClick={() => setShareCollection(activeCollection)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-white px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
+                >
+                  <Link2 className="h-3.5 w-3.5" />
+                  分享协作
+                </button>
+                <button
+                  type="button"
                   data-testid="collection-edit-button"
                   onClick={() => openEditCollection(activeCollection)}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
@@ -488,6 +500,19 @@ export function ProjectsPage() {
                         <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-xs font-medium text-slate-600">
                           {g.items.length}
                         </span>
+                        {g.collection && (
+                          <button
+                            type="button"
+                            data-testid="collection-group-share-button"
+                            data-collection-id={g.collection.id}
+                            onClick={() => setShareCollection(g.collection)}
+                            title={`分享项目集「${g.collection.name}」`}
+                            className="ml-auto inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:border-indigo-200 hover:text-indigo-600"
+                          >
+                            <Link2 className="h-3 w-3" />
+                            分享
+                          </button>
+                        )}
                       </div>
                     )}
                     <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -606,6 +631,23 @@ export function ProjectsPage() {
         initialDescription={collectionDialog.collection?.description ?? ''}
         onClose={() => setCollectionDialog((s) => ({ ...s, open: false }))}
         onSubmit={handleCollectionSubmit}
+        onOpenShare={
+          collectionDialog.mode === 'edit' && collectionDialog.collection
+            ? () => {
+                const target = collectionDialog.collection;
+                setCollectionDialog((s) => ({ ...s, open: false }));
+                setShareCollection(target);
+              }
+            : undefined
+        }
+      />
+
+      {/* 项目集协作分享链接 */}
+      <CollectionShareDialog
+        open={shareCollection !== null}
+        collectionId={shareCollection?.id || ''}
+        collectionName={shareCollection?.name}
+        onClose={() => setShareCollection(null)}
       />
 
       {/* 删除项目集确认 */}

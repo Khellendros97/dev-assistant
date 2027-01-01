@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Link2, Loader2 } from 'lucide-react';
 import { getErrorMessage } from '../lib/api';
 import { Dialog } from './ui/Dialog';
 
@@ -16,6 +16,8 @@ interface CollectionDialogProps {
   onClose: () => void;
   /** Resolves when the collection was saved; rejecting keeps the dialog open. */
   onSubmit: (input: CollectionInput) => Promise<void>;
+  /** 编辑已有项目集时提供「协作分享」入口 */
+  onOpenShare?: () => void;
 }
 
 export function CollectionDialog({
@@ -25,6 +27,7 @@ export function CollectionDialog({
   initialDescription = '',
   onClose,
   onSubmit,
+  onOpenShare,
 }: CollectionDialogProps) {
   const [name, setName] = useState(initialName);
   const [description, setDescription] = useState(initialDescription);
@@ -73,6 +76,18 @@ export function CollectionDialog({
       closeOnEsc={!submitting}
       footer={
         <>
+          {editing && onOpenShare && (
+            <button
+              type="button"
+              data-testid="collection-dialog-share-button"
+              disabled={submitting}
+              onClick={onOpenShare}
+              className="mr-auto inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-medium text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+            >
+              <Link2 className="h-3.5 w-3.5" />
+              协作分享
+            </button>
+          )}
           <button
             type="button"
             data-testid="collection-cancel"

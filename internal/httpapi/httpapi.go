@@ -83,6 +83,9 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/projects/{id}/shares", s.handle(s.createShare))
 	m.HandleFunc("DELETE /api/shares/{id}", s.handle(s.revokeShare))
 
+	m.HandleFunc("GET /api/collections/{id}/shares", s.handle(s.listCollectionShares))
+	m.HandleFunc("POST /api/collections/{id}/shares", s.handle(s.createCollectionShare))
+
 	m.HandleFunc("GET /api/collections", s.handle(s.listCollections))
 	m.HandleFunc("POST /api/collections", s.handle(s.createCollection))
 	m.HandleFunc("PATCH /api/collections/{id}", s.handle(s.updateCollection))
@@ -98,9 +101,11 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/maps/{id}/revisions/{minor}", s.handle(s.getRevision))
 	m.HandleFunc("GET /api/maps/{id}/diff", s.handle(s.diffMap))
 	m.HandleFunc("GET /api/maps/{id}/changes", s.handle(s.mapChanges))
+	m.HandleFunc("DELETE /api/maps/{id}", s.handle(s.deleteMap))
 
 	m.HandleFunc("GET /api/artifacts/{id}", s.handle(s.getArtifact))
 	m.HandleFunc("PATCH /api/artifacts/{id}", s.handle(s.updateArtifact))
+	m.HandleFunc("DELETE /api/artifacts/{id}", s.handle(s.deleteArtifact))
 	m.HandleFunc("GET /api/artifacts/{id}/versions/{n}/render-url", s.handle(s.renderURL))
 	m.HandleFunc("GET /api/artifacts/{id}/versions/{n}/download", s.handle(s.downloadArtifact))
 
@@ -110,6 +115,32 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/share/{token}", s.handle(s.shareOverview))
 	m.HandleFunc("GET /api/share/{token}/maps/{mapID}", s.handle(s.shareMap))
 	m.HandleFunc("PUT /api/share/{token}/maps/{mapID}/answers", s.handle(s.shareAnswers))
+
+	// Reading and writing through a link; the mode of the link gates these.
+	m.HandleFunc("GET /api/share/{token}/projects/{projectID}/maps", s.handle(s.shareListMaps))
+	m.HandleFunc("POST /api/share/{token}/projects/{projectID}/maps", s.handle(s.shareCreateMap))
+	m.HandleFunc("GET /api/share/{token}/projects/{projectID}/artifacts", s.handle(s.shareListArtifacts))
+	m.HandleFunc("GET /api/share/{token}/maps/{mapID}/view", s.handle(s.shareMapView))
+	m.HandleFunc("PUT /api/share/{token}/maps/{mapID}/draft", s.handle(s.shareSaveDraft))
+	m.HandleFunc("GET /api/share/{token}/maps/{mapID}/preview-changelog", s.handle(s.sharePreviewChangelog))
+	m.HandleFunc("POST /api/share/{token}/maps/{mapID}/publish", s.handle(s.sharePublishMap))
+	m.HandleFunc("GET /api/share/{token}/maps/{mapID}/revisions", s.handle(s.shareListRevisions))
+	m.HandleFunc("GET /api/share/{token}/maps/{mapID}/revisions/{minor}", s.handle(s.shareGetRevision))
+	m.HandleFunc("POST /api/share/{token}/maps/{mapID}/restore", s.handle(s.shareRestoreMap))
+	m.HandleFunc("GET /api/share/{token}/maps/{mapID}/diff", s.handle(s.shareDiffMap))
+	m.HandleFunc("GET /api/share/{token}/maps/{mapID}/changes", s.handle(s.shareMapChanges))
+	m.HandleFunc("DELETE /api/share/{token}/maps/{mapID}", s.handle(s.shareDeleteMap))
+	m.HandleFunc("GET /api/share/{token}/artifacts/{id}", s.handle(s.shareGetArtifact))
+	m.HandleFunc("PATCH /api/share/{token}/artifacts/{id}", s.handle(s.shareUpdateArtifact))
+	m.HandleFunc("DELETE /api/share/{token}/artifacts/{id}", s.handle(s.shareDeleteArtifact))
+	m.HandleFunc("GET /api/share/{token}/artifacts/{id}/versions/{n}/render-url", s.handle(s.shareRenderURL))
+	m.HandleFunc("GET /api/share/{token}/artifacts/{id}/versions/{n}/download", s.handle(s.shareDownloadArtifact))
+
+	// A read-write link may mint MCP tokens bound to itself.
+	m.HandleFunc("GET /api/share/{token}/mcp-info", s.handle(s.shareMCPInfo))
+	m.HandleFunc("GET /api/share/{token}/mcp-tokens", s.handle(s.shareListTokens))
+	m.HandleFunc("POST /api/share/{token}/mcp-tokens", s.handle(s.shareCreateToken))
+	m.HandleFunc("DELETE /api/share/{token}/mcp-tokens/{id}", s.handle(s.shareRevokeToken))
 
 	m.HandleFunc("/api/", s.handle(s.apiNotFound))
 	m.HandleFunc("/", s.serveWeb)

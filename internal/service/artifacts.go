@@ -181,6 +181,37 @@ func (s *Service) GetArtifact(ctx context.Context, id string) (*ArtifactView, er
 	return out, nil
 }
 
+// DeleteArtifact removes an artifact with all of its versions and their files.
+// It is used by the owner and by a read-write collaboration link that covers
+// the artifact.
+func (s *Service) DeleteArtifact(ctx context.Context, id string) error {
+	if s.arts == nil {
+		return apperr.Internal(errors.New("产物存储未初始化"))
+	}
+	var zips []string
+	err := s.st.WithTx(ctx, func(c *store.Conn) error {
+		a, err := mustGetArtifact(ctx, c, id)
+		if err != nil {
+			return err
+		}
+		if zips, err = c.ArtifactZipPaths(ctx, id); err != nil {
+			return err
+		}
+		if err := c.DeleteArtifact(ctx, id); err != nil {
+			return err
+		}
+		return c.TouchProject(ctx, a.ProjectID, s.now())
+	})
+	if err != nil {
+		return err
+	}
+	for _, path := range zips {
+		s.arts.RemoveZip(path)
+	}
+	s.arts.RemoveArtifact(id)
+	return nil
+}
+
 // ArtifactInput is the rename payload. An empty name makes the artifact
 // inherit the project title.
 type ArtifactInput struct {

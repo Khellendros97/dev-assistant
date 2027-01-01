@@ -125,7 +125,7 @@ func TestTitleInheritance(t *testing.T) {
 	if !seen {
 		t.Fatalf("AgentChanges did not report the published map")
 	}
-	_, secret, err := e.svc.CreateShareLink(ctx, p.ID, "协作")
+	_, secret, err := e.svc.CreateShareLink(ctx, p.ID, "qa", "协作")
 	if err != nil {
 		t.Fatalf("CreateShareLink: %v", err)
 	}

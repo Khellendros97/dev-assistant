@@ -23,7 +23,10 @@ export interface ResolvedMcpInfo {
  * 当用户通过非回环地址（如公网 IP / 域名）访问页面时，把端点与示例中的回环 origin 替换为当前浏览器 origin，
  * 避免外部 Agent 复制后尝试连接它自己机器上的 127.0.0.1。
  */
-export function resolveMcpInfoForBrowser(info: McpInfo, browserOrigin: string): ResolvedMcpInfo {
+export function resolveMcpInfoForBrowser(
+  info: Pick<McpInfo, 'endpoint' | 'snippets'>,
+  browserOrigin: string,
+): ResolvedMcpInfo {
   const rawEndpoint = info.endpoint || '';
   const rawSnippets = info.snippets || { generic: '', dsh: '', curl: '' };
   try {

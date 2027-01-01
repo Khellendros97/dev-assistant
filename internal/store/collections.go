@@ -85,6 +85,25 @@ func (c *Conn) CountCollectionProjects(ctx context.Context, id string) (int, err
 	return count(ctx, c, `SELECT COUNT(*) FROM projects WHERE collection_id=?`, id)
 }
 
+// ListCollectionProjects returns the projects in a collection, newest
+// activity first.
+func (c *Conn) ListCollectionProjects(ctx context.Context, collectionID string) ([]Project, error) {
+	rows, err := c.e.QueryContext(ctx, `SELECT `+projectCols+` FROM projects WHERE collection_id=? ORDER BY updated_at DESC, id`, collectionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Project{}
+	for rows.Next() {
+		p, err := scanProject(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *p)
+	}
+	return out, rows.Err()
+}
+
 // SetProjectCollection moves a project into a collection. An empty
 // collectionID removes the project from its collection. It does not bump
 // updated_at, because sorting a project into a collection is not project

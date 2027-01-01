@@ -22,6 +22,8 @@ interface PublishDialogProps {
   onClose: () => void;
   onPublished: (revision: Revision) => void;
   onViewRevision: (minor: number) => void;
+  /** 自定义导图接口前缀（分享协作页使用 /api/share/{token}/maps/{mapId}） */
+  mapBasePath?: string;
 }
 
 export function PublishDialog({
@@ -31,6 +33,7 @@ export function PublishDialog({
   onClose,
   onPublished,
   onViewRevision,
+  mapBasePath,
 }: PublishDialogProps) {
   const [preview, setPreview] = useState<PreviewChangelogResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -46,7 +49,7 @@ export function PublishDialog({
     setNoChangeMessage(null);
     try {
       const res = await apiFetch<PreviewChangelogResponse>(
-        `/api/maps/${encodeURIComponent(mapId)}/preview-changelog`,
+        `${mapBasePath || `/api/maps/${encodeURIComponent(mapId)}`}/preview-changelog`,
       );
       setPreview(res);
       if (!res.has_changes) {
@@ -62,7 +65,7 @@ export function PublishDialog({
     } finally {
       setLoading(false);
     }
-  }, [mapId]);
+  }, [mapId, mapBasePath]);
 
   useEffect(() => {
     if (open) {
@@ -90,7 +93,7 @@ export function PublishDialog({
 
     setPublishing(true);
     try {
-      const res = await apiFetch<PublishResponse>(`/api/maps/${encodeURIComponent(mapId)}/publish`, {
+      const res = await apiFetch<PublishResponse>(`${mapBasePath || `/api/maps/${encodeURIComponent(mapId)}`}/publish`, {
         method: 'POST',
         body: { note: note.trim() },
       });

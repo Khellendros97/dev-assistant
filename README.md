@@ -10,7 +10,7 @@
 
 - **项目与思维导图**：一个项目下可建多张导图；节点类型有 `topic`（主题）、`question`（待澄清问题）、`decision`（已确定的决策）、`note`（备注）。问题节点可附带建议选项 `options`，回答 `answer` 非空即视为已回答。
 - **项目集分类**：项目列表页左侧可新建、编辑、删除项目集，把项目分类存放（一个项目最多属于一个项目集）；按项目集筛选，或用卡片上的「移动到项目集」随时改归属。删除项目集不会删除其中的项目，它们会回到「未分组」。
-- **分享协作链接**：项目详情页可生成 7 天有效的协作链接（`/s/{token}`），发给无需登录的协作者填写导图中的问题回答。链接只对这一个项目有效，且只能填写回答：不能改导图结构、不能发布版本、不能看产物；可随时吊销，明文只显示一次。
+- **分享协作链接**：项目详情页或项目集可生成 7 天有效、可随时吊销的协作链接（前端路由 `/s/{token}`，令牌形如 `sl_` + 43 位随机字符），发给无需登录的协作者，明文只显示一次。支持三种协作模式：`qa` 问答（仅项目链接可用，项目链接默认模式；协作者可查看问题列表与导图草稿并填写回答，但不能浏览版本/差异或产物，也不能改结构）、`readonly` 只读（浏览范围内导图草稿/版本/差异与产物详情/渲染/下载，不能写）、`readwrite` 读写（可保存草稿、发布/恢复版本、新建/删除导图、修改/删除产物，并可在分享页自助获取绑定该链接的受限 MCP 令牌；不能创建/修改/删除项目、移动项目归属或管理分享链接）。项目集协作链接范围是整个项目集，动态覆盖当前及未来移入的项目，移出即失去访问，且只支持只读/读写两种模式。
 - **标题继承**：导图与产物都可以单独设置标题，标题留空时显示项目标题。新建导图时标题可不填；编辑器标题输入框为空时以项目标题作占位符；项目详情页的导图卡片与产物页会标注「继承项目标题」；产物页可随时改名或清空标题。
 - **草稿与版本发布**：每张导图共享一份草稿，发布生成不可变快照（`v{major}.{minor}`），自动计算结构化变更与 Markdown 变更记录，支持任意两个版本对比、预览下次发布的变更、恢复历史版本到草稿。
 - **人机协同澄清**：agent 通过 MCP 建导图、加问题、发布并拿到 `clarify_url` 发给用户；用户在 Web 端填回答、改导图并发布小版本；agent 用 `get_changes` 读取变更记录。
@@ -343,7 +343,7 @@ curl -sS -X POST 'http://<主机>:3100/mcp' \
   - 问题回答 `answer`：最多 `MaxAnswerLen = 20000` 个字符
   - 建议答案 `options`：最多 `MaxOptions = 20` 条，每条最多 `MaxOptionLen = 500` 个字符
   - 节点 ID：非空、长度 ≤ 40，只能包含英文字母、数字、`_`、`-`（服务端自动生成的格式为 `n_` 加 12 位小写十六进制；`PUT /draft` 由 Web 提交时前端本地新建的节点也遵循同一字符集），树内唯一
-  - 导图标题 `title`：可留空（留空时继承项目标题），最多 200 字符；项目名称：1–100 字符，项目描述 ≤ 2000 字符；项目集名称：1–100 字符且不能与已有项目集重名，项目集描述 ≤ 2000 字符；协作链接备注 ≤ 200 字符；发布备注 `note` ≤ 2000 字符；产物名称：可留空（留空时继承项目标题），最多 100 字符，产物描述与产物版本备注 ≤ 2000 字符。
+  - 导图标题 `title`：可留空（留空时继承项目标题），最多 200 字符；项目名称：1–100 字符，项目描述 ≤ 2000 字符；项目集名称：1–100 字符且不能与已有项目集重名，项目集描述 ≤ 2000 字符；协作链接备注 `note` ≤ 200 字符（可空，不允许 NUL）；协作模式 `mode` 只能取 `qa`（仅项目链接可用，项目链接省略或传空串时默认 `qa`）、`readonly`、`readwrite`（项目集链接 `mode` 必填且只能为 `readonly` 或 `readwrite`，省略/空串返回 400，传 `qa` 返回 400「项目集协作链接不支持问答模式」）；每个项目或每个项目集最多 10 个有效分享链接（`MaxActiveShareLinks = 10`，已吊销/已过期不计入名额）；每个读写链接最多 5 个有效协作 MCP 令牌（`MaxShareTokens = 5`），协作令牌 `name` 必填、去首尾空白后 1–64 字符、不含控制字符且在**同一链接内唯一（含已吊销/已过期的同名记录，重名 409）**；单次提交回答 `answers` 为 1–200 条、`answer` 非空且 ≤ 20000 字符；分享链接 secret 为 `sl_` + 43 位随机字符（总长 46），协作令牌 secret 为 `st_` + 43 位随机字符（总长 46），DTO 中 `prefix` 均为 secret 前 11 个字符；发布备注 `note` ≤ 2000 字符；产物名称：可留空（留空时继承项目标题），最多 100 字符，产物描述与产物版本备注 ≤ 2000 字符。
 
 ### 变更类型（`kind`）与 `summary`
 
@@ -457,9 +457,9 @@ curl -sS -X POST 'http://<主机>:3100/mcp' \
 ### 通用约定
 
 - 业务接口前缀为 `/api`，请求和响应均为 `application/json; charset=utf-8`；时间字段为 RFC 3339（带纳秒）字符串，可空时间为 `null`。
-- 除 `POST /api/auth/login`、`GET /api/health` 和公开协作接口（`/api/share/{token}` 及其子路径，凭链接令牌鉴权）外，所有 `/api/` 接口都要求会话 Cookie `da_session`（HttpOnly，30 天有效），未登录返回 `401 {"error":"未登录"}`。
-- 同源校验：除登录和 `/api/health` 外，`/api/` 下所有非 `GET`/`HEAD`/`OPTIONS` 请求（包括公开协作接口）若携带 `Origin` 头，其 Host 必须与请求 `Host` 或 `X-Forwarded-Host` 之一一致，否则返回 **403 `{"error":"跨站请求被拒绝"}`**；不带 `Origin` 头的非浏览器客户端（如 curl）不受此限。所有 `/api/` 响应（含公开协作接口）统一带 `Cache-Control: no-store`。
-- 错误响应统一为 JSON `{"error":"中文可读信息"}`（草稿冲突的 409 额外带 `"draft_rev": <当前草稿修订号>`）。常见状态码：`400` 参数/校验错误、`401` 未登录或口令错误、`403` 跨站拒绝或无权限访问路径、`404` 资源或路由不存在、`409` 草稿冲突或名称冲突、`410` 分享链接已过期或已吊销、`429` 登录限速、`500` 内部错误（500 详情只写服务端日志，响应固定为 `{"error":"服务器内部错误"}`）。
+- 除 `POST /api/auth/login`、`GET /api/health` 和公开协作接口（以 `/api/share/` 为前缀的所有路径，即 `/api/share/{token}` 及其子路径，凭链接令牌鉴权）外，所有 `/api/` 接口都要求会话 Cookie `da_session`（HttpOnly，30 天有效），未登录返回 `401 {"error":"未登录"}`。注意不带尾斜杠的 `/api/share` 不以 `/api/share/` 开头，仍需会话；协作 MCP 令牌（`st_` 前缀）也不能作为 Cookie 调用 `/api/` 接口。
+- 同源校验：除 `POST /api/auth/login` 和 `GET /api/health` 外，`/api/` 下所有非 `GET`/`HEAD`/`OPTIONS` 请求（包括公开协作接口）若携带非空 `Origin` 头，解析出的 Host 必须与请求 `Host` 或 `X-Forwarded-Host`（整体去首尾空白，不拆分逗号列表）之一一致（不区分大小写），否则返回 **403 `{"error":"跨站请求被拒绝"}`**；不带 `Origin` 头的非浏览器客户端（如 curl）不受此限。除登录与健康检查外的 `/api/` 响应（含公开协作接口）统一带 `Cache-Control: no-store`；所有响应（含登录与健康检查）均带 `X-Content-Type-Options: nosniff` 与 `Referrer-Policy: no-referrer`。
+- 错误响应统一为 JSON `{"error":"中文错误说明"}`（草稿冲突的 409 额外带 `"draft_rev": <当前草稿修订号>`）。常见状态码：`400` 参数/校验错误（含协作模式非法、备注或令牌名不合法、单次回答超 200 条、有效链接数或有效令牌数达到上限等）、`401` 未登录或改密当前口令错误、`403` 跨站请求被拒绝或**协作链接模式门禁拒绝**（问答模式链接访问浏览接口、只读模式链接提交回答、非读写模式链接写内容或访问 MCP 令牌接口等）、`404` 资源或路由不存在（**公开协作接口中，项目/导图/产物不在链接当前覆盖范围内也一律返回 404，不泄露存在性**）、`409` 冲突（草稿 `base_rev` 不一致、产物或令牌重名等）、`410` 分享链接已过期或已吊销（`分享链接已过期` / `分享链接已被吊销`）、`429` 登录限速、`500` 内部错误（固定为 `服务器内部错误`，详情只写服务端日志）。另：访问 `/mcp` 时缺少、无效、已吊销或已过期的令牌（含所属分享链接已吊销/过期/不再是读写模式的协作令牌）返回 **HTTP 401**（不是 403），带 `WWW-Authenticate: Bearer realm="dev-assistant"` 与 JSON-RPC 错误 `{"jsonrpc":"2.0","id":null,"error":{"code":-32001,"message":"访问令牌无效或已过期"}}`。
 - 未匹配到具体接口的 `/api/...` 请求返回 `404 {"error":"接口不存在"}`。
 
 ### 路由分组速览
@@ -468,13 +468,17 @@ curl -sS -X POST 'http://<主机>:3100/mcp' \
 |---|---|
 | 认证 | `POST /api/auth/login`（公开，限速 10 次/分钟，成功设 Cookie）、`POST /api/auth/logout`（204）、`GET /api/auth/me`（含 `mcp_endpoint`）、`POST /api/auth/password`（改口令，204） |
 | MCP 信息与令牌 | `GET /api/mcp-info`（`server_name`、`version`、`endpoint`、`tools`、`snippets`）、`GET /api/mcp-tokens`、`POST /api/mcp-tokens`（201，返回一次性 `secret`）、`DELETE /api/mcp-tokens/{id}`（吊销，204） |
-| 项目 | `GET /api/projects`、`POST /api/projects`（201）、`GET /api/projects/{id}`（含 `maps`、`artifacts`）、`PATCH /api/projects/{id}`、`DELETE /api/projects/{id}`（级联删除导图、修订、产物记录并清理产物磁盘文件，204） |
-| 项目集 | `GET /api/collections`、`POST /api/collections`（201）、`PATCH /api/collections/{id}`、`DELETE /api/collections/{id}`（其中的项目变为未分组，204）。项目对象带 `collection_id`，`POST`/`PATCH /api/projects` 可用 `collection_id` 指定或改变归属（省略=不变、空串=移出） |
-| 分享协作 | `GET /api/projects/{id}/shares`、`POST /api/projects/{id}/shares`（201，返回一次性 `path`/`url`）、`DELETE /api/shares/{id}`（吊销，204）；公开协作接口 `GET /api/share/{token}`、`GET /api/share/{token}/maps/{mapID}`、`PUT /api/share/{token}/maps/{mapID}/answers`（无需会话，只读问题并提交回答） |
+| 项目 | `GET /api/projects`、`POST /api/projects`（201）、`GET /api/projects/{id}`（含 `maps`、`artifacts`）、`PATCH /api/projects/{id}`、`DELETE /api/projects/{id}`（级联删除导图、修订、产物记录、该项目下的分享链接及其协作令牌并清理产物磁盘文件，204） |
+| 项目集 | `GET /api/collections`、`POST /api/collections`（201）、`PATCH /api/collections/{id}`、`DELETE /api/collections/{id}`（其中的项目变为未分组，但绑定该集合的分享链接及其协作令牌会被级联删除，204）。项目对象带 `collection_id`，`POST`/`PATCH /api/projects` 可用 `collection_id` 指定或改变归属（省略=不变、空串=移出） |
+| 分享协作（所有者） | 项目：`GET /api/projects/{id}/shares`、`POST /api/projects/{id}/shares`（201，请求体可省略，可带 `mode` 与 `note`，返回一次性 `path`/`url`）、`DELETE /api/shares/{id}`（吊销链接并在同一事务吊销其下协作令牌，204）；项目集：`GET /api/collections/{id}/shares`、`POST /api/collections/{id}/shares`（201，`mode` 必须为 `readonly` 或 `readwrite`） |
+| 公开协作·概览与问答（前缀 `/api/share/{token}`，免会话） | `GET /api/share/{token}`（概览，三种模式均可）、`GET /api/share/{token}/maps/{mapID}`（问题与草稿树，三种模式均可）、`PUT /api/share/{token}/maps/{mapID}/answers`（提交回答，`qa`/`readwrite` 可用，`readonly` 403） |
+| 公开协作·浏览（`readonly`/`readwrite`） | `GET /api/share/{token}/projects/{projectID}/maps`、`GET /api/share/{token}/maps/{mapID}/view`、`GET /api/share/{token}/maps/{mapID}/preview-changelog`、`GET /api/share/{token}/maps/{mapID}/revisions`、`GET /api/share/{token}/maps/{mapID}/revisions/{minor}`、`GET /api/share/{token}/maps/{mapID}/diff`（查询参数 `from`、`to`）、`GET /api/share/{token}/maps/{mapID}/changes`（查询参数 `since`）、`GET /api/share/{token}/projects/{projectID}/artifacts`、`GET /api/share/{token}/artifacts/{id}`、`GET /api/share/{token}/artifacts/{id}/versions/{n}/render-url`、`GET /api/share/{token}/artifacts/{id}/versions/{n}/download`（`qa` 模式访问以上浏览接口均返回 403） |
+| 公开协作·读写编辑（仅 `readwrite`） | `POST /api/share/{token}/projects/{projectID}/maps`（201）、`PUT /api/share/{token}/maps/{mapID}/draft`（200）、`POST /api/share/{token}/maps/{mapID}/publish`（201）、`POST /api/share/{token}/maps/{mapID}/restore`（200）、`DELETE /api/share/{token}/maps/{mapID}`（204）、`PATCH /api/share/{token}/artifacts/{id}`（200）、`DELETE /api/share/{token}/artifacts/{id}`（204）（非 `readwrite` 返回 403，目标不在范围内返回 404） |
+| 公开协作·MCP 信息与令牌（仅 `readwrite`） | `GET /api/share/{token}/mcp-info`（200，返回 `server_name`/`endpoint`/`snippets`）、`GET /api/share/{token}/mcp-tokens`（200）、`POST /api/share/{token}/mcp-tokens`（201，一次性返回 `secret` 与 `endpoint`）、`DELETE /api/share/{token}/mcp-tokens/{id}`（204）（非 `readwrite` 均返回 403） |
 | 导图（项目下） | `GET /api/projects/{id}/maps`、`POST /api/projects/{id}/maps`（201；`title` 可留空，留空继承项目标题） |
-| 导图编辑与发布 | `GET /api/maps/{id}`、`GET /api/maps/{id}/meta`、`PUT /api/maps/{id}/draft`、`GET /api/maps/{id}/preview-changelog`、`POST /api/maps/{id}/publish`（201）、`POST /api/maps/{id}/restore`（200） |
+| 导图编辑与发布 | `GET /api/maps/{id}`、`GET /api/maps/{id}/meta`、`PUT /api/maps/{id}/draft`、`GET /api/maps/{id}/preview-changelog`、`POST /api/maps/{id}/publish`（201）、`POST /api/maps/{id}/restore`（200）、`DELETE /api/maps/{id}`（删除单张导图及其全部已发布版本，204） |
 | 版本与差异 | `GET /api/maps/{id}/revisions`、`GET /api/maps/{id}/revisions/{minor}`（返回 `{"revision": {…修订字段, "snapshot": {"root":…}}}`）、`GET /api/maps/{id}/diff?from=<minor>&to=<minor\|draft>`、`GET /api/maps/{id}/changes?since=1.0`（不改已读状态） |
-| 产物 | `GET /api/projects/{id}/artifacts`、`GET /api/artifacts/{id}`、`PATCH /api/artifacts/{id}`（改标题与描述；名称留空=继承项目标题，同项目同 `kind` 名称冲突返回 409）、`GET /api/artifacts/{id}/versions/{n}/render-url`（返回站内相对签名 URL）、`GET /api/artifacts/{id}/versions/{n}/download`（下载 `application/zip`）。产物对象带 `name`（有效标题）与 `own_name`（自身标题，空表示继承） |
+| 产物 | `GET /api/projects/{id}/artifacts`、`GET /api/artifacts/{id}`、`PATCH /api/artifacts/{id}`（改标题与描述；名称留空=继承项目标题，同项目同 `kind` 名称冲突返回 409）、`DELETE /api/artifacts/{id}`（删除单个产物及其全部版本并清理磁盘文件，204）、`GET /api/artifacts/{id}/versions/{n}/render-url`（返回站内相对签名 URL）、`GET /api/artifacts/{id}/versions/{n}/download`（下载 `application/zip`）。产物对象带 `name`（有效标题）与 `own_name`（自身标题，空表示继承） |
 | 待办与健康检查 | `GET /api/inbox`、`GET /api/health`（公开，返回 `{"status":"ok","version":"0.1.0"}`） |
 
 ### `/api` 以外的 HTTP 路由
@@ -564,9 +568,9 @@ pnpm e2e         # node scripts/e2e.mjs（端到端联调脚本，见下方注�
 
 - **口令哈希存储**：登录口令只在 `settings` 表保存 `bcrypt`（`bcrypt.DefaultCost`）哈希；`POST /api/auth/password` 修改口令须验证当前口令正确（否则 401），新口令长度要求 **8–128 个字符**（按 rune 计）。首次自动生成的明文口令只出现在权限为 `0600` 的 `credentials.json` 中，数据目录权限为 `0700`。
 - **会话 Cookie 安全**：会话 Cookie 名为 `da_session`，设置 `HttpOnly: true`（防 XSS 脚本读取）、`SameSite: Lax`、`Path=/`，有效期 **30 天**（`SessionTTL`）；在 HTTPS 直连或请求带 `X-Forwarded-Proto: https` 时自动加 `Secure` 属性。数据库 `sessions` 表只存会话 token 的 SHA-256 哈希，登出会删除服务端会话记录并下发过期 Cookie。已认证 `/api/` 响应带 `Cache-Control: no-store`，页面响应带 `X-Frame-Options: DENY` 与 `X-Content-Type-Options: nosniff`。
-- **登录限速与同源检查**：登录接口按客户端 IP 限速（1 分钟窗口内失败满 10 次返回 429，成功登录清空计数；仅当直连对端为回环地址时才采信 `X-Forwarded-For` 最后一段）。所有非公开 `/api/` 写请求检查 `Origin` 同源，跨站请求返回 403。
+- **登录限速与同源检查**：登录接口按客户端 IP 限速（1 分钟窗口内失败满 10 次返回 429，成功登录清空计数；仅当直连对端为回环地址时才采信 `X-Forwarded-For` 最后一段）。除 `POST /api/auth/login` 与 `GET /api/health` 外的 `/api/` 非 `GET`/`HEAD`/`OPTIONS` 请求（含公开协作接口）在携带非空 `Origin` 头时检查同源，跨站请求返回 403。
 - **MCP 令牌只存哈希**：`mcp_tokens` 表存 `token_hash`（SHA-256 hex）和 `token_prefix`（前 11 字符）用于列表展示，不存完整明文（首次自动写入的 `credentials.json` 是唯一保存初始明文的地方）。`TokenDTO` 字段不包含 `secret` 或 `token_hash`。有效令牌最多 20 个，支持 1–3650 天过期时间或永久有效；吊销与过期判断在每次请求时实时生效。`last_used_at` 按 1 分钟节流更新以减少数据库写放大。
-- **协作链接只存哈希、权限固定**：`share_links` 表存 `token_hash`（SHA-256 hex）与 `token_prefix`（前 11 字符），明文只在创建时返回一次；有效期固定 7 天，吊销与过期在每次请求时实时生效；每个项目最多 10 个有效链接。协作接口只暴露链接对应项目的导图问题，并只接受问题节点的回答写入（不能清空已有回答、不能改结构），不返回产物、其他项目或任何管理接口；其他项目的导图一律按 404 处理，不透露其存在。注意：**协作链接本身即凭证**，有效期内任何拿到链接的人都可填写该项目导图的回答。
+- **协作链接与协作令牌只存哈希、按模式与范围授权**：`share_links` 表只存链接 `token_hash`（SHA-256 hex）与 `token_prefix`（前 11 字符），链接明文（`sl_…`）只在创建时返回一次；有效期固定 7 天，过期与吊销在每次请求时实时生效，链接过期或已吊销访问返回 410（`分享链接已过期` / `分享链接已被吊销`），链接不存在或链接令牌长度非法（去空白后 <12 或 >200 字符）返回 404。权限按模式区分并由服务端在每次请求强制校验：`qa` 可获取导图问题列表与草稿树并提交问题回答（不能调用版本/差异/产物浏览接口，不能清空已有回答或改结构）、`readonly` 可浏览范围内导图与产物但不能写、`readwrite` 可读写范围内导图与产物并自助获取 MCP 令牌。范围上：项目链接只覆盖单个项目；项目集链接按请求的**实时归属**覆盖集合内当前项目（未来移入的自动获得访问，移出后立即失去）；范围外的项目、导图、产物在公开协作 REST 与协作 MCP 中都一律按 **404「不存在」**处理，不泄露存在性；协作者与协作令牌均不能创建/修改/删除项目、移动项目归属或管理分享链接。读写链接自助签发的**协作 MCP 令牌**（`share_mcp_tokens` 表，secret 前缀 `st_`）同样只存哈希与 11 位 `token_prefix`，明文只显示一次；令牌 `expires_at` 等于链接 `expires_at`，链接过期、被吊销（吊销链接会在同一事务中吊销其下所有未吊销令牌）或所属项目/项目集被删除（外键 `ON DELETE CASCADE` 物理删除链接与令牌记录）时令牌立即失效（`/mcp` 返回 401）。注意：协作链接与协作令牌本身即凭证，`readwrite` 模式下持有者即可改动与删除内容、签发新令牌，请谨慎分发；吊销分享链接也不会使已签发的产物渲染签名 URL（`/a/…`，7 天有效）提前失效。
 - **产物沙箱与响应头隔离**：Web 端用 `<iframe sandbox="allow-scripts">`（无 `allow-same-origin`，隔离同源 Cookie/存储），服务端对产物响应额外下发 `Content-Security-Policy: sandbox allow-scripts` 与 `X-Content-Type-Options: nosniff`，并在签名 URL 上绑定产物 ID、版本和过期时间（HMAC-SHA256 防篡改、7 天过期）。预览扩展名白名单、固定 `Content-Type` 映射与 `Referrer-Policy: no-referrer` 进一步降低内容嗅探与信息泄露风险。注意：**签名 URL 本身即凭证**，有效期内任何拿到链接的人都可访问对应版本产物，请按需分发。
 - **SQL 参数化与事务**：`internal/store` 的查询统一使用 `?` 占位符参数化执行（表名、列名为代码内固定常量，不拼接用户输入），杜绝 SQL 注入。SQLite 开启 `foreign_keys(1)`（外键级联删除）、`journal_mode(WAL)` 和 `busy_timeout(10000)`（10 秒锁等待），并限制 `SetMaxOpenConns(1)` 串行化写入、避免锁竞争；多步写操作放在 `WithTx` 事务里执行。各业务实体 ID（`prj_`、`map_`、`rev_`、`art_`、`ver_`、`tok_` 前缀加随机 hex）与节点 ID 均用 `crypto/rand` 生成。
 - **请求体与超时限制**：REST JSON 解码经 `http.MaxBytesReader` 包裹，MCP Streamable HTTP 也设置了 `MaxRequestBodyBytes`，统一受 `DEV_ASSISTANT_MAX_BODY_MB` 限制（默认 64 MiB，配置范围 1–1024 MB），超限返回 400「请求体超过大小限制」而不是耗尽内存。HTTP 服务设置 `ReadHeaderTimeout: 15s`、`IdleTimeout: 2m`。
@@ -578,9 +582,9 @@ pnpm e2e         # node scripts/e2e.mjs（端到端联调脚本，见下方注�
 
 - **单用户模型**：整个系统只有一个共享登录口令（无多用户账号、角色、权限隔离），所有登录者在同一个空间里看到同样的项目、草稿与令牌管理权限。多个浏览器或 agent 同时编辑同一导图草稿时，仅靠 `draft_rev` 乐观锁在 Web 端提示冲突（agent 的 MCP 节点编辑接口基于事务直接改草稿，不与 Web 的 `base_rev` 冲突检测互锁），不适合多人实时同图共编。
 - **项目集只在 Web 端与 REST 管理**：MCP 没有项目集相关工具，agent 用 `create_project` 创建的项目默认「未分组」，需要用户在 Web 端移动。项目集不能嵌套，一个项目最多属于一个项目集。
-- **协作链接的粒度与权限固定**：链接按项目授权、权限固定为「填写回答」，不能只分享某一张导图、不能设为只读、不能自定义有效期，也没有 MCP 工具可生成或吊销链接（只能在 Web 端与 REST 管理）。协作者提交的回答直接写入草稿（受 `draft_rev` 乐观锁保护），不会通知项目所有者，也不记录是谁填的。
+- **协作链接的范围粒度与生命周期固定**：最小授权单位是一个项目或一个项目集，**不能只分享某一张导图或某一个产物**；有效期固定 7 天，不能自定义有效期或续期，只能到期后重建。项目集链接不支持问答模式。没有 MCP 工具可创建或吊销分享链接（所有者只能在 Web 端或通过带会话 Cookie 的 REST 操作），协作接口与协作令牌也**不能管理项目本身**（不能创建/重命名/删除项目，不能把项目移入或移出项目集）。协作者通过 `/answers` 提交的回答直接写入共享草稿（受 `draft_rev` 乐观锁保护），不会通知项目所有者，也不记录协作者身份（`readwrite` 模式发布版本时 `published_by` 统一记为 `user`）。
 - **轮询而非实时协作**：Web 前端不用 WebSocket 或 SSE 推送变更，导图页每 10 秒轮询一次 `GET /api/maps/{id}/meta` 拉取轻量状态（因此 agent 改了草稿或发布了新版本，Web 页面最多约 10 秒后才知道；若本地有未保存修改或冲突需手动处理）。MCP 的 Streamable HTTP 响应也配置为普通 JSON（`JSONResponse: true`），不提供 SSE 事件流推送。
 - **无 Webhook / 邮件通知**：发布新版本、新增问题或回答问题都不会主动触发 Webhook、邮件、IM 机器人等外部通知；`get_changes` 也需要 agent 主动调用（或按 `since_version` 轮询）才能拿到变更。
 - **导图不能导出图片 / PDF**：Web 前端和 MCP 均不提供把思维导图导出为 PNG/JPG/SVG/PDF 的功能（`get_map` 只支持 JSON 树 `tree` 和 Markdown 文本大纲 `markdown` 两种格式）。如需可视化分享，可把导图整理成静态 HTML 页面打包 zip 通过产物预览分享，或用户自行截图。
 - **产物无版本间 diff**：产物只记录每个版本完整的 zip 快照、大小、文件数量与文件路径清单（`path`、`size`），支持版本切换预览和下载任意版本的 zip，但不提供两个产物版本之间的文件增删对比、文本 diff 或二进制 diff 接口（同名同 `kind` 上传只做全量新版本覆盖指针）。
-- **单个导图 / 单个产物不支持单独删除**：REST 与 MCP 都没有「删除某一张导图」或「删除某一个产物（及其全部版本）」的接口（`store` 层虽有 `DeleteMap`/`DeleteArtifact` 但仅用于测试与内部回滚/级联清理），只能删除整张节点树内的节点（`remove_node`）、删除整个项目（`DELETE /api/projects/{id}` 会连带删除其下所有导图、版本、产物记录及产物磁盘文件），或吊销 MCP 令牌（令牌同样只是标记吊销保留记录）。另外项目内 `major` 在删除项目前不会复用递增（新建导图取当前最大 `major` + 1，即使中间删过项目里的图，因单图不可删所以 `major` 单调递增）。
+- **导图/产物的单独删除与 `major` 复用**：REST 支持单独删除单张导图（`DELETE /api/maps/{id}`，连带其全部已发布版本）和单个产物（`DELETE /api/artifacts/{id}`，连带其全部版本并清理磁盘上的 zip 文件），返回 204；读写协作链接也可删除链接范围内的单张导图和单个产物。但 **MCP 没有删除导图或删除产物的工具**（删除整个项目只能通过 REST `DELETE /api/projects/{id}`，会连带删除其下所有导图、版本、产物记录与产物磁盘文件，以及该项目名下的分享链接与协作令牌）。另外，新建导图的 `major` 取当前项目 `MAX(major) + 1`：如果删除了当前 `major` 最大的那张导图，**下一张新建导图会复用该 `major`**，因此不能再假设 `major` 严格单调递增不复用（版本号前缀 `v{major}.` 可能对应到后建的另一张导图）。

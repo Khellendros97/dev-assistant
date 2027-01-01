@@ -71,6 +71,10 @@ interface VersionViewProps {
   onRestored?: () => void;
   activeDiffMinor?: number | null;
   embedded?: boolean;
+  /** 自定义导图接口前缀（分享协作页使用 /api/share/{token}/maps/{mapId}） */
+  basePath?: string;
+  /** 只读模式隐藏恢复版本等写操作入口 */
+  readOnly?: boolean;
 }
 
 export function VersionView({
@@ -81,8 +85,11 @@ export function VersionView({
   onCompareInEditor,
   onRestored,
   activeDiffMinor,
+  basePath,
+  readOnly = false,
 }: VersionViewProps) {
   const navigate = useNavigate();
+  const apiBase = basePath || `/api/maps/${encodeURIComponent(mapId)}`;
   const [revisions, setRevisions] = useState<Revision[]>([]);
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
@@ -104,7 +111,7 @@ export function VersionView({
     setListLoading(true);
     setListError(null);
     try {
-      const res = await apiFetch<{ revisions: Revision[] }>(`/api/maps/${encodeURIComponent(mapId)}/revisions`);
+      const res = await apiFetch<{ revisions: Revision[] }>(`${apiBase}/revisions`);
       const sorted = [...(res.revisions || [])].sort((a, b) => b.minor - a.minor);
       setRevisions(sorted);
       setSelectedMinor((cur) => {
@@ -121,7 +128,7 @@ export function VersionView({
     } finally {
       setListLoading(false);
     }
-  }, [mapId, initialMinor]);
+  }, [mapId, initialMinor, apiBase]);
 
   useEffect(() => {
     setDetails({});
@@ -156,7 +163,7 @@ export function VersionView({
     setDetailLoading(true);
     setDetailError(null);
     apiFetch<RevisionDetailResponse>(
-      `/api/maps/${encodeURIComponent(mapId)}/revisions/${selectedMinor}`,
+      `${apiBase}/revisions/${selectedMinor}`,
     )
       .then((res) => {
         if (cancelled) return;
@@ -171,7 +178,7 @@ export function VersionView({
     return () => {
       cancelled = true;
     };
-  }, [mapId, selectedMinor, detailReloadNonce]);
+  }, [mapId, selectedMinor, detailReloadNonce, apiBase]);
 
   async function handleCompare(minor: number) {
     if (comparing) return;
@@ -192,7 +199,7 @@ export function VersionView({
   async function handleRestoreConfirm() {
     if (!restoreTarget) return;
     const minor = restoreTarget.minor;
-    await apiFetch<RestoreResponse>(`/api/maps/${encodeURIComponent(mapId)}/restore`, {
+    await apiFetch<RestoreResponse>(`${apiBase}/restore`, {
       method: 'POST',
       body: { minor },
     });
@@ -212,7 +219,7 @@ export function VersionView({
       <EmptyState
         icon={<History className="h-5 w-5" />}
         title={mapTitle ? `「${mapTitle}」还没有发布版本` : '还没有发布版本'}
-        description="在导图编辑器中点击右上角「发布」按钮，即可生成第一个版本并查看时间线。"
+        description={readOnly ? "该导图还没有发布版本，发布后即可在这里查看。" : "在导图编辑器中点击右上角「发布」按钮，即可生成第一个版本并查看时间线。"}
       />
     );
   }
@@ -336,15 +343,17 @@ export function VersionView({
                     ? `在导图中对比（${prevRevision.version} → ${selectedRevision.version}）`
                     : '在导图中对比（首个版本 · 全部新增）'}
               </button>
-              <button
-                type="button"
-                data-testid="revision-restore"
-                onClick={() => setRestoreTarget(selectedRevision)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-700 hover:bg-amber-100"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                恢复此版本
-              </button>
+              {!readOnly && (
+                <button
+                  type="button"
+                  data-testid="revision-restore"
+                  onClick={() => setRestoreTarget(selectedRevision)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-700 hover:bg-amber-100"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  恢复此版本
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -391,7 +400,7 @@ export function VersionView({
       </div>
 
       <ConfirmDialog
-        open={restoreTarget !== null}
+        open={!readOnly && restoreTarget !== null}
         title={`恢复 ${restoreTarget?.version || ''} 到草稿？`}
         message={
           <div className="space-y-2">

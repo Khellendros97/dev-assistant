@@ -27,7 +27,7 @@ func TestShareLinks(t *testing.T) {
 	e := newService(t)
 	ctx := context.Background()
 
-	_, _, err := e.svc.CreateShareLink(ctx, "prj_missing", "")
+	_, _, err := e.svc.CreateShareLink(ctx, "prj_missing", "qa", "")
 	mustStatus(t, err, http.StatusNotFound)
 	_, err = e.svc.ListShareLinks(ctx, "prj_missing")
 	mustStatus(t, err, http.StatusNotFound)
@@ -39,10 +39,10 @@ func TestShareLinks(t *testing.T) {
 		t.Fatalf("ListShareLinks on a project without links = %+v err=%v; want empty slice", list, err)
 	}
 
-	_, _, err = e.svc.CreateShareLink(ctx, p.ID, strings.Repeat("备", 201))
+	_, _, err = e.svc.CreateShareLink(ctx, p.ID, "qa", strings.Repeat("备", 201))
 	mustStatus(t, err, http.StatusBadRequest)
 
-	dto, secret, err := e.svc.CreateShareLink(ctx, p.ID, "  给客户确认 ")
+	dto, secret, err := e.svc.CreateShareLink(ctx, p.ID, "qa", "  给客户确认 ")
 	if err != nil || dto.Note != "给客户确认" || !dto.Active || dto.RevokedAt != nil || dto.ProjectID != p.ID {
 		t.Fatalf("CreateShareLink = %+v secret=%q err=%v", dto, secret, err)
 	}
@@ -254,10 +254,10 @@ func TestShareLinkExpiry(t *testing.T) {
 
 	// The cap counts only live links.
 	for i := 0; i < service.MaxActiveShareLinks; i++ {
-		if _, _, err := e.svc.CreateShareLink(ctx, p.ID, ""); err != nil {
+		if _, _, err := e.svc.CreateShareLink(ctx, p.ID, "qa", ""); err != nil {
 			t.Fatalf("CreateShareLink #%d: %v", i+1, err)
 		}
 	}
-	_, _, err = e.svc.CreateShareLink(ctx, p.ID, "")
+	_, _, err = e.svc.CreateShareLink(ctx, p.ID, "qa", "")
 	mustStatus(t, err, http.StatusBadRequest)
 }

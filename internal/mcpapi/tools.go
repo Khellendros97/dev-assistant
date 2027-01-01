@@ -69,6 +69,10 @@ func (h *handlers) listProjects(ctx context.Context, _ *mcp.CallToolRequest, _ e
 	if err != nil {
 		return nil, nil, err
 	}
+	projects, err = visibleProjects(ctx, h.svc, projects)
+	if err != nil {
+		return nil, nil, err
+	}
 	out := make([]projectBrief, 0, len(projects))
 	for _, p := range projects {
 		maps, err := h.svc.ListMaps(ctx, p.ID)
@@ -93,6 +97,9 @@ type createProjectInput struct {
 }
 
 func (h *handlers) createProject(ctx context.Context, _ *mcp.CallToolRequest, in createProjectInput) (*mcp.CallToolResult, any, error) {
+	if restricted(ctx) {
+		return nil, nil, apperr.Forbidden("协作链接令牌不能创建项目，只能在链接覆盖的项目内工作")
+	}
 	p, err := h.svc.CreateProject(ctx, service.ProjectInput{Name: in.Name, Description: in.Description})
 	if err != nil {
 		return nil, nil, err
@@ -105,6 +112,9 @@ type projectIDInput struct {
 }
 
 func (h *handlers) getProject(ctx context.Context, _ *mcp.CallToolRequest, in projectIDInput) (*mcp.CallToolResult, any, error) {
+	if err := checkProject(ctx, h.svc, in.ProjectID); err != nil {
+		return nil, nil, err
+	}
 	detail, err := h.svc.GetProject(ctx, in.ProjectID)
 	if err != nil {
 		return nil, nil, err
@@ -113,6 +123,9 @@ func (h *handlers) getProject(ctx context.Context, _ *mcp.CallToolRequest, in pr
 }
 
 func (h *handlers) listMaps(ctx context.Context, _ *mcp.CallToolRequest, in projectIDInput) (*mcp.CallToolResult, any, error) {
+	if err := checkProject(ctx, h.svc, in.ProjectID); err != nil {
+		return nil, nil, err
+	}
 	maps, err := h.svc.ListMaps(ctx, in.ProjectID)
 	if err != nil {
 		return nil, nil, err
@@ -128,6 +141,9 @@ type createMapInput struct {
 }
 
 func (h *handlers) createMap(ctx context.Context, _ *mcp.CallToolRequest, in createMapInput) (*mcp.CallToolResult, any, error) {
+	if err := checkProject(ctx, h.svc, in.ProjectID); err != nil {
+		return nil, nil, err
+	}
 	dto, err := h.svc.CreateMap(ctx, in.ProjectID, service.CreateMapInput{Title: in.Title, RootText: in.RootText})
 	if err != nil {
 		return nil, nil, err
@@ -146,7 +162,11 @@ func (h *handlers) createMap(ctx context.Context, _ *mcp.CallToolRequest, in cre
 		"version":      nil,
 		"published":    false,
 		"root_node_id": view.Draft.Root.ID,
-		"clarify_url":  h.clarifyURL(ctx, in.ProjectID, dto.ID),
+	}
+	// A collaborator already holds the link, and the server keeps only its
+	// hash, so the URL cannot be handed out again.
+	if !restricted(ctx) {
+		out["clarify_url"] = h.clarifyURL(ctx, in.ProjectID, dto.ID)
 	}
 	if len(in.Nodes) > 0 {
 		ids, _, err := h.svc.AddNodes(ctx, dto.ID, view.Draft.Root.ID, in.Nodes)
@@ -167,6 +187,9 @@ type getMapInput struct {
 }
 
 func (h *handlers) getMap(ctx context.Context, _ *mcp.CallToolRequest, in getMapInput) (*mcp.CallToolResult, any, error) {
+	if err := checkMap(ctx, h.svc, in.MapID); err != nil {
+		return nil, nil, err
+	}
 	view, err := h.svc.GetMap(ctx, in.MapID)
 	if err != nil {
 		return nil, nil, err
@@ -237,6 +260,9 @@ type addNodesInput struct {
 }
 
 func (h *handlers) addNodes(ctx context.Context, _ *mcp.CallToolRequest, in addNodesInput) (*mcp.CallToolResult, any, error) {
+	if err := checkMap(ctx, h.svc, in.MapID); err != nil {
+		return nil, nil, err
+	}
 	ids, rev, err := h.svc.AddNodes(ctx, in.MapID, in.ParentID, in.Nodes)
 	if err != nil {
 		return nil, nil, err
@@ -259,6 +285,9 @@ type updateNodeInput struct {
 }
 
 func (h *handlers) updateNode(ctx context.Context, _ *mcp.CallToolRequest, in updateNodeInput) (*mcp.CallToolResult, any, error) {
+	if err := checkMap(ctx, h.svc, in.MapID); err != nil {
+		return nil, nil, err
+	}
 	patch := mindmap.NodePatch{Text: in.Text, Note: in.Note, Options: in.Options, Answer: in.Answer}
 	if in.Type != nil {
 		t := mindmap.NodeType(strings.TrimSpace(*in.Type))
@@ -279,6 +308,9 @@ type moveNodeInput struct {
 }
 
 func (h *handlers) moveNode(ctx context.Context, _ *mcp.CallToolRequest, in moveNodeInput) (*mcp.CallToolResult, any, error) {
+	if err := checkMap(ctx, h.svc, in.MapID); err != nil {
+		return nil, nil, err
+	}
 	rev, err := h.svc.MoveNode(ctx, in.MapID, in.NodeID, in.NewParentID, in.Index)
 	if err != nil {
 		return nil, nil, err
@@ -292,6 +324,9 @@ type removeNodeInput struct {
 }
 
 func (h *handlers) removeNode(ctx context.Context, _ *mcp.CallToolRequest, in removeNodeInput) (*mcp.CallToolResult, any, error) {
+	if err := checkMap(ctx, h.svc, in.MapID); err != nil {
+		return nil, nil, err
+	}
 	rev, err := h.svc.RemoveNode(ctx, in.MapID, in.NodeID)
 	if err != nil {
 		return nil, nil, err
@@ -305,6 +340,9 @@ type listQuestionsInput struct {
 }
 
 func (h *handlers) listQuestions(ctx context.Context, _ *mcp.CallToolRequest, in listQuestionsInput) (*mcp.CallToolResult, any, error) {
+	if err := checkMap(ctx, h.svc, in.MapID); err != nil {
+		return nil, nil, err
+	}
 	view, err := h.svc.GetMap(ctx, in.MapID)
 	if err != nil {
 		return nil, nil, err
@@ -342,6 +380,9 @@ type publishMapInput struct {
 }
 
 func (h *handlers) publishMap(ctx context.Context, _ *mcp.CallToolRequest, in publishMapInput) (*mcp.CallToolResult, any, error) {
+	if err := checkMap(ctx, h.svc, in.MapID); err != nil {
+		return nil, nil, err
+	}
 	view, err := h.svc.GetMap(ctx, in.MapID)
 	if err != nil {
 		return nil, nil, err
@@ -350,16 +391,21 @@ func (h *handlers) publishMap(ctx context.Context, _ *mcp.CallToolRequest, in pu
 	if err != nil {
 		return nil, nil, err
 	}
-	return jsonResult(map[string]any{
+	out := map[string]any{
 		"map_id":         in.MapID,
 		"project_id":     view.Map.ProjectID,
 		"version":        res.Revision.Version,
 		"published_at":   res.Revision.PublishedAt,
 		"changelog_md":   res.Revision.ChangelogMD,
 		"open_questions": res.OpenQuestions,
-		"clarify_url":    h.clarifyURL(ctx, view.Map.ProjectID, in.MapID),
-		"next_step":      "把 clarify_url 发给用户，请其查看变更并回答待澄清的问题。",
-	})
+	}
+	// The link a collaborator works through is not recoverable from the
+	// server, so a collaboration token gets no clarify_url to hand out.
+	if !restricted(ctx) {
+		out["clarify_url"] = h.clarifyURL(ctx, view.Map.ProjectID, in.MapID)
+		out["next_step"] = "把 clarify_url 发给用户，请其查看变更并回答待澄清的问题。"
+	}
+	return jsonResult(out)
 }
 
 type mapIDInput struct {
@@ -367,6 +413,9 @@ type mapIDInput struct {
 }
 
 func (h *handlers) listRevisions(ctx context.Context, _ *mcp.CallToolRequest, in mapIDInput) (*mcp.CallToolResult, any, error) {
+	if err := checkMap(ctx, h.svc, in.MapID); err != nil {
+		return nil, nil, err
+	}
 	revisions, err := h.svc.ListRevisions(ctx, in.MapID)
 	if err != nil {
 		return nil, nil, err
@@ -381,6 +430,9 @@ type getChangesInput struct {
 }
 
 func (h *handlers) getChanges(ctx context.Context, _ *mcp.CallToolRequest, in getChangesInput) (*mcp.CallToolResult, any, error) {
+	if err := checkProject(ctx, h.svc, in.ProjectID); err != nil {
+		return nil, nil, err
+	}
 	var since *service.Version
 	if s := strings.TrimSpace(in.SinceVersion); s != "" {
 		v, err := service.ParseVersion(s)
@@ -434,6 +486,9 @@ type publishArtifactInput struct {
 }
 
 func (h *handlers) publishArtifact(ctx context.Context, _ *mcp.CallToolRequest, in publishArtifactInput) (*mcp.CallToolResult, any, error) {
+	if err := checkProject(ctx, h.svc, in.ProjectID); err != nil {
+		return nil, nil, err
+	}
 	res, err := h.svc.PublishArtifact(ctx, service.PublishArtifactInput{
 		ProjectID:   in.ProjectID,
 		Name:        in.Name,
@@ -463,6 +518,9 @@ func (h *handlers) publishArtifact(ctx context.Context, _ *mcp.CallToolRequest, 
 }
 
 func (h *handlers) listArtifacts(ctx context.Context, _ *mcp.CallToolRequest, in projectIDInput) (*mcp.CallToolResult, any, error) {
+	if err := checkProject(ctx, h.svc, in.ProjectID); err != nil {
+		return nil, nil, err
+	}
 	list, err := h.svc.ListArtifacts(ctx, in.ProjectID)
 	if err != nil {
 		return nil, nil, err
@@ -476,6 +534,9 @@ type getArtifactInput struct {
 }
 
 func (h *handlers) getArtifact(ctx context.Context, _ *mcp.CallToolRequest, in getArtifactInput) (*mcp.CallToolResult, any, error) {
+	if err := checkArtifact(ctx, h.svc, in.ArtifactID); err != nil {
+		return nil, nil, err
+	}
 	view, err := h.svc.GetArtifact(ctx, in.ArtifactID)
 	if err != nil {
 		return nil, nil, err

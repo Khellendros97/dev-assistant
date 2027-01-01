@@ -216,6 +216,21 @@ func (s *Service) listMaps(ctx context.Context, c *store.Conn, projectID string)
 	return out, nil
 }
 
+// DeleteMap removes a map together with its published versions. It is used by
+// the owner and by a read-write collaboration link that covers the map.
+func (s *Service) DeleteMap(ctx context.Context, id string) error {
+	return s.st.WithTx(ctx, func(c *store.Conn) error {
+		m, err := mustGetMap(ctx, c, id)
+		if err != nil {
+			return err
+		}
+		if err := c.DeleteMap(ctx, id); err != nil {
+			return err
+		}
+		return c.TouchProject(ctx, m.ProjectID, s.now())
+	})
+}
+
 // ListMaps returns the maps of a project.
 func (s *Service) ListMaps(ctx context.Context, projectID string) ([]MapDTO, error) {
 	c := s.st.C()

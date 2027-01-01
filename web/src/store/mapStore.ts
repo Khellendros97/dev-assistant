@@ -91,7 +91,7 @@ export interface MapStoreState {
   markConflict: (message?: string, draftRev?: number | null) => void;
 
   saveDraft: (opts?: { mapId?: string; force?: boolean; putFn?: Parameters<typeof saveDraftRequest>[0]['putFn'] }) => Promise<SaveDraftResult>;
-  reloadFromServer: (opts?: { mapId?: string }) => Promise<MapResponse>;
+  reloadFromServer: (opts?: { mapId?: string; getFn?: (mapId: string) => Promise<MapResponse> }) => Promise<MapResponse>;
   overwriteWithLocal: (opts?: { mapId?: string; getMetaFn?: Parameters<typeof overwriteDraftRequest>[0]['getMetaFn']; putFn?: Parameters<typeof overwriteDraftRequest>[0]['putFn'] }) => Promise<SaveDraftResult>;
 }
 
@@ -530,7 +530,9 @@ export const useMapStore = create<MapStoreState>((set, get) => ({
   reloadFromServer: async (opts) => {
     const mapId = opts?.mapId ?? get().mapId;
     if (!mapId) throw new Error('未加载导图');
-    const data = await apiFetch<MapResponse>(`/api/maps/${mapId}`);
+    const data = opts?.getFn
+      ? await opts.getFn(mapId)
+      : await apiFetch<MapResponse>(`/api/maps/${mapId}`);
     get().loadMapData(data, { preserveView: true });
     return data;
   },

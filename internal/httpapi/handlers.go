@@ -454,6 +454,22 @@ func (s *Server) updateArtifact(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+func (s *Server) deleteMap(w http.ResponseWriter, r *http.Request) error {
+	if err := s.svc.DeleteMap(r.Context(), r.PathValue("id")); err != nil {
+		return err
+	}
+	writeNoContent(w)
+	return nil
+}
+
+func (s *Server) deleteArtifact(w http.ResponseWriter, r *http.Request) error {
+	if err := s.svc.DeleteArtifact(r.Context(), r.PathValue("id")); err != nil {
+		return err
+	}
+	writeNoContent(w)
+	return nil
+}
+
 func (s *Server) renderURL(w http.ResponseWriter, r *http.Request) error {
 	version, err := pathInt(r, "n")
 	if err != nil {
@@ -477,6 +493,13 @@ func (s *Server) downloadArtifact(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return err
 	}
+	serveZip(w, r, file, name)
+	return nil
+}
+
+// serveZip streams an artifact zip as an attachment. name may hold non-ASCII
+// characters, so both an ASCII fallback and a UTF-8 form are sent.
+func serveZip(w http.ResponseWriter, r *http.Request, file, name string) {
 	ascii := strings.Map(func(c rune) rune {
 		if c < 0x20 || c > 0x7e || c == '"' || c == '\\' {
 			return '_'
@@ -487,7 +510,6 @@ func (s *Server) downloadArtifact(w http.ResponseWriter, r *http.Request) error 
 	h.Set("Content-Type", "application/zip")
 	h.Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"; filename*=UTF-8''%s`, ascii, url.PathEscape(name)))
 	http.ServeFile(w, r, file)
-	return nil
 }
 
 // ---- inbox and fallbacks ---------------------------------------------------
